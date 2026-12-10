@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy-950: #0c1a29;
+  --color-navy-900: #14283d;
+  --color-navy-800: #1b3450;
+  --color-navy-700: #254466;
+  --color-teal-700: #0f766e;
+  --color-teal-600: #118178;
+  --color-teal-500: #159b91;
+  --color-teal-100: #d9f3f0;
+  --color-teal-50: #effaf9;
+  --color-surface-bg: #f4f7f8;
+  --color-risk-normal: #16a36a;
+  --color-risk-warning: #d69a28;
+  --color-risk-high: #ea580c;
+  --color-risk-critical: #dc5353;
+}
+
+@layer base {
+  html {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  body {
+    background-color: #f4f7f8;
+    color: #0f172a;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+select.mc-select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+}
+
+select.mc-select::picker-icon {
+  display: none;
+}
