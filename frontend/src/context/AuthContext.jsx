@@ -6,7 +6,9 @@ import { authService } from '../services/authService'
 const AuthContext = createContext(null)
 
 export function getRoleHomePath(role) {
-  return role === 'ADMIN' ? '/admin' : '/centre'
+  if (role === 'ADMIN') return '/admin'
+  if (role === 'PROCUREMENT_MANAGER') return '/manager'
+  return '/centre'
 }
 
 export function AuthProvider({ children, initialState = null }) {

@@ -9,9 +9,21 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.alerts.service import find_missing_entries
 from app.capacity.service import evaluate_centre_capacity
-from app.models import Alert, AlertStatus, CollectionCentre, Forecast, MilkCollection, RiskLevel, User
+from app.models import (
+    Alert,
+    AlertSeverity,
+    AlertStatus,
+    CollectionCentre,
+    Forecast,
+    MilkCollection,
+    RiskLevel,
+    User,
+    VillageSociety,
+)
 from app.security.deps import allowed_centre_ids, get_org_settings
+from app.services.planning import compute_surplus_and_shortfall
 from app.services.queries import fetch_actual_lookup, latest_forecasts_by_key
+from app.services.seasonal import build_seasonal_summary
 from app.services.serializers import serialize_alert, serialize_collection
 from app.utils.common import daterange, local_today, utcnow
 
@@ -186,6 +198,89 @@ def get_dashboard_overview(db: Session, user: User) -> dict:
 
     missing_entries = find_missing_entries(db, centres=active_centres, org_settings=org_settings)
 
+    yesterday = today - timedelta(days=1)
+    yesterday_l = round(
+        sum(val for (_, d, sh), val in actual_lookup.items() if sh == "DAILY" and d == yesterday),
+        2,
+    )
+    week_days = [val for (_, d, sh), val in actual_lookup.items() if sh == "DAILY" and today - timedelta(days=6) <= d <= today]
+    month_days = [val for (_, d, sh), val in actual_lookup.items() if sh == "DAILY" and d <= today]
+    week_unique = len({d for (_, d, sh) in actual_lookup if sh == "DAILY" and today - timedelta(days=6) <= d <= today})
+    month_unique = len({d for (_, d, sh) in actual_lookup if sh == "DAILY" and d <= today})
+    week_avg_l = round(sum(week_days) / week_unique, 2) if week_unique else None
+    month_avg_l = round(sum(month_days) / month_unique, 2) if month_unique else None
+
+    active_societies_cnt = len(
+        db.scalars(
+            select(VillageSociety.id).where(
+                VillageSociety.organization_id == user.organization_id,
+                VillageSociety.is_active.is_(True),
+            )
+        ).all()
+    )
+    soc_farmer_rows = db.scalars(
+        select(VillageSociety.active_farmer_count).where(
+            VillageSociety.organization_id == user.organization_id,
+            VillageSociety.is_active.is_(True),
+            VillageSociety.active_farmer_count.is_not(None),
+        )
+    ).all()
+    active_farmers_total = sum(int(x) for x in soc_farmer_rows) if soc_farmer_rows else None
+    if active_farmers_total is None and all_cids:
+        latest_col_farmers = db.execute(
+            select(MilkCollection.centre_id, MilkCollection.farmer_count)
+            .where(MilkCollection.centre_id.in_(all_cids), MilkCollection.farmer_count.is_not(None))
+            .order_by(MilkCollection.collection_date.desc(), MilkCollection.id.desc())
+        ).all()
+        seen_c: dict[int, int] = {}
+        for cid, fc in latest_col_farmers:
+            seen_c.setdefault(cid, int(fc))
+        active_farmers_total = sum(seen_c.values()) if seen_c else None
+
+    union_utilization_pct = (
+        round((tomorrow_predicted / total_available) * 100.0, 2)
+        if (valid_caps and total_available > 0 and tomorrow_predicted > 0)
+        else None
+    )
+    expected_change_pct = (
+        round(((tomorrow_predicted - week_avg_l) / week_avg_l) * 100.0, 2)
+        if (week_avg_l and week_avg_l > 0 and tomorrow_predicted > 0)
+        else None
+    )
+    plan_tomorrow = (
+        compute_surplus_and_shortfall(
+            db,
+            organization_id=user.organization_id,
+            target_date=tomorrow,
+            org_settings=org_settings,
+            centres=active_centres,
+        )
+        if active_centres
+        else None
+    )
+    seasonal_summary = build_seasonal_summary(
+        db,
+        organization_id=user.organization_id,
+        as_of_date=today,
+        org_settings=org_settings,
+    )
+    high_risk_alerts_cnt = (
+        len(
+            list(
+                db.scalars(
+                    select(Alert.id).where(
+                        Alert.organization_id == user.organization_id,
+                        Alert.centre_id.in_(all_cids),
+                        Alert.status != AlertStatus.RESOLVED.value,
+                        Alert.severity.in_([AlertSeverity.HIGH.value, AlertSeverity.CRITICAL.value]),
+                    )
+                ).all()
+            )
+        )
+        if all_cids
+        else 0
+    )
+
     return {
         "today": today,
         "tomorrow": tomorrow,
@@ -193,17 +288,29 @@ def get_dashboard_overview(db: Session, user: User) -> dict:
         "kpis": {
             "total_centres": len(all_cids),
             "active_centres": len(active_cids),
+            "active_societies": active_societies_cnt,
+            "active_farmers_total": active_farmers_total,
             "today_collection_l": today_total,
             "today_morning_l": today_morning,
             "today_evening_l": today_evening,
+            "yesterday_collection_l": yesterday_l,
+            "week_avg_collection_l": week_avg_l,
+            "month_avg_collection_l": month_avg_l,
             "today_records": len(today_rows),
             "expected_records_today": len(active_cids) * 2,
             "tomorrow_predicted_l": tomorrow_predicted,
+            "expected_change_pct": expected_change_pct,
             "tomorrow_forecast_centres": len(latest_tomorrow),
             "total_installed_capacity_l": total_installed,
             "total_available_capacity_l": total_available,
+            "capacity_utilization_pct": union_utilization_pct,
             "centres_missing_capacity": centres_missing_cap,
             "at_risk_centres": at_risk_cnt,
+            "potential_surplus_l": plan_tomorrow["potential_surplus_l"] if plan_tomorrow else 0.0,
+            "potential_shortfall_l": plan_tomorrow["potential_shortfall_l"] if plan_tomorrow else 0.0,
+            "high_risk_alerts": high_risk_alerts_cnt,
+            "monsoon_status": seasonal_summary["monsoon_status"],
+            "turning_point_detected": seasonal_summary["turning_point_detected"],
             "forecast_wape_pct": forecast_wape,
             "forecast_mae_l": forecast_mae,
             "forecast_observations": len(abs_errs),
@@ -215,6 +322,46 @@ def get_dashboard_overview(db: Session, user: User) -> dict:
         "missing_entries": missing_entries[:12],
         "open_alerts": open_alerts_cnt,
     }
+
+
+def get_society_contributions(db: Session, user: User, *, start_date: date, end_date: date) -> dict:
+    """Aggregates milk procurement by village society for the dashboard chart."""
+    cids = allowed_centre_ids(db, user, None, active_only=False)
+    if not cids:
+        return {"start_date": start_date, "end_date": end_date, "items": []}
+
+    centres = list(
+        db.scalars(
+            select(CollectionCentre).options(joinedload(CollectionCentre.society)).where(CollectionCentre.id.in_(cids))
+        ).all()
+    )
+    centre_to_soc = {c.id: c.society for c in centres}
+    rows = db.execute(
+        select(MilkCollection.centre_id, MilkCollection.quantity_l).where(
+            MilkCollection.centre_id.in_(cids),
+            MilkCollection.collection_date >= start_date,
+            MilkCollection.collection_date <= end_date,
+        )
+    ).all()
+
+    acc: dict[str, dict] = {}
+    for cid, qty in rows:
+        soc = centre_to_soc.get(cid)
+        key = f"soc:{soc.id}" if soc else "direct"
+        slot = acc.setdefault(
+            key,
+            {
+                "society_id": soc.id if soc else None,
+                "society_code": soc.society_code if soc else "DIRECT",
+                "society_name": soc.name if soc else "Direct Union Centres",
+                "total_l": 0.0,
+                "active_farmer_count": soc.active_farmer_count if soc else None,
+            },
+        )
+        slot["total_l"] = round(slot["total_l"] + float(qty), 2)
+
+    items = sorted(acc.values(), key=lambda x: x["total_l"], reverse=True)
+    return {"start_date": start_date, "end_date": end_date, "items": items}
 
 
 def get_centre_comparison(

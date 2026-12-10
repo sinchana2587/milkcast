@@ -1,7 +1,9 @@
 """Milk collection entry, history, summary, correction workflow and CSV export."""
 from __future__ import annotations
 
+import csv
 from datetime import date, timedelta
+import io
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -17,6 +19,7 @@ from app.schemas.domain import (
     CollectionCorrect,
     CollectionCreate,
     CollectionDetail,
+    CollectionImportRequest,
     CollectionOut,
     CollectionSummary,
     DailyTotal,
@@ -26,6 +29,7 @@ from app.security.deps import (
     get_current_user,
     get_org_settings,
     require_admin,
+    require_manager_or_admin,
     resolve_operator_centre_id,
 )
 from app.services.audit import record_audit
@@ -170,6 +174,9 @@ def create_collection(
         shift=body.shift,
         quantity_l=body.quantity_l,
         farmer_count=body.farmer_count,
+        contributing_farmer_count=body.contributing_farmer_count,
+        fat_pct=body.fat_pct,
+        snf_pct=body.snf_pct,
         notes=body.notes,
         recorded_by=user.id,
     )
@@ -395,6 +402,9 @@ def correct_collection(
     prev_qty = float(rec.quantity_l)
     rec.quantity_l = body.quantity_l
     rec.farmer_count = body.farmer_count
+    rec.contributing_farmer_count = body.contributing_farmer_count
+    rec.fat_pct = body.fat_pct
+    rec.snf_pct = body.snf_pct
     rec.notes = body.notes
     rec.correction_count += 1
 
@@ -414,3 +424,106 @@ def correct_collection(
     db.commit()
     db.expire(rec)
     return get_collection(collection_id, db, admin)
+
+
+@router.post("/import")
+def import_collections_csv(
+    body: CollectionImportRequest,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_manager_or_admin)],
+):
+    """Imports historical shift collection rows from CSV text cleanly without overwriting duplicates."""
+    lines = [ln for ln in body.csv_text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    if not lines:
+        raise validation_error("CSV payload contains no data rows")
+
+    reader = csv.DictReader(io.StringIO("\n".join(lines)))
+    if not reader.fieldnames:
+        raise validation_error("CSV header row is required")
+
+    centres_by_code = {
+        c.centre_code.upper(): c
+        for c in db.scalars(
+            select(CollectionCentre).where(CollectionCentre.organization_id == user.organization_id)
+        ).all()
+    }
+    org_settings = get_org_settings(db, user.organization_id)
+    today = local_today(org_settings.timezone)
+
+    imported = 0
+    skipped_duplicates = 0
+    errors: list[dict] = []
+
+    for row_num, raw in enumerate(reader, start=2):
+        norm = {k.strip().lower(): (v.strip() if v is not None else "") for k, v in raw.items() if k}
+        code = (norm.get("centre_code") or norm.get("centre") or "").upper()
+        date_str = norm.get("collection_date") or norm.get("date") or ""
+        shift = (norm.get("shift") or "").upper()
+        qty_str = norm.get("quantity_l") or norm.get("quantity") or ""
+
+        centre = centres_by_code.get(code)
+        if not centre:
+            errors.append({"row": row_num, "reason": f"Unknown centre_code '{code}'"})
+            continue
+        try:
+            c_date = date.fromisoformat(date_str)
+        except ValueError:
+            errors.append({"row": row_num, "reason": f"Invalid ISO date '{date_str}'"})
+            continue
+        if c_date > today:
+            errors.append({"row": row_num, "reason": "Collection date cannot be in the future"})
+            continue
+        if shift not in ("MORNING", "EVENING"):
+            errors.append({"row": row_num, "reason": f"Invalid shift '{shift}'"})
+            continue
+        try:
+            qty = float(qty_str)
+            if qty < 0:
+                raise ValueError("negative")
+        except ValueError:
+            errors.append({"row": row_num, "reason": f"Invalid quantity '{qty_str}'"})
+            continue
+
+        dup = db.scalar(
+            select(MilkCollection.id).where(
+                MilkCollection.centre_id == centre.id,
+                MilkCollection.collection_date == c_date,
+                MilkCollection.shift == shift,
+            )
+        )
+        if dup:
+            if body.skip_duplicates:
+                skipped_duplicates += 1
+                continue
+            errors.append({"row": row_num, "reason": "Duplicate collection entry"})
+            continue
+
+        farmers_raw = norm.get("farmer_count") or norm.get("farmers") or ""
+        farmer_cnt = int(farmers_raw) if farmers_raw.isdigit() else None
+
+        db.add(
+            MilkCollection(
+                organization_id=user.organization_id,
+                centre_id=centre.id,
+                collection_date=c_date,
+                shift=shift,
+                quantity_l=round(qty, 2),
+                farmer_count=farmer_cnt,
+                notes=norm.get("notes") or None,
+                recorded_by=user.id,
+            )
+        )
+        imported += 1
+
+    record_audit(
+        db,
+        action="COLLECTIONS_CSV_IMPORTED",
+        organization_id=user.organization_id,
+        user_id=user.id,
+        entity_type="milk_collection",
+        metadata={"imported": imported, "skipped_duplicates": skipped_duplicates, "errors": len(errors)},
+        request=request,
+    )
+    db.commit()
+    return {"imported": imported, "skipped_duplicates": skipped_duplicates, "errors": errors[:50]}

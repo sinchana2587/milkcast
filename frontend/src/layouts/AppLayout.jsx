@@ -5,19 +5,25 @@ import {
   Bell,
   Building2,
   ClipboardList,
+  CloudRain,
+  Factory,
   FileSpreadsheet,
   History,
   KeyRound,
   LayoutDashboard,
   LogOut,
+  MapPin,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  PlayCircle,
   PlusCircle,
+  Scale,
   Settings,
   ShieldCheck,
   ThermometerSnowflake,
   TrendingUp,
+  Truck,
   UserCircle,
   Users,
   X,
@@ -29,15 +35,35 @@ import { useAuth } from '../context/AuthContext'
 export const ADMIN_NAV_ITEMS = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/centres', label: 'Collection Centres', icon: Building2 },
+  { to: '/admin/societies', label: 'Village Societies', icon: MapPin },
   { to: '/admin/collections/new', label: 'Milk Collections', icon: PlusCircle },
   { to: '/admin/collections', label: 'Collection History', icon: ClipboardList, end: true },
   { to: '/admin/forecasts', label: 'Forecasting', icon: TrendingUp },
+  { to: '/admin/seasonal', label: 'Seasonal Intelligence', icon: CloudRain },
   { to: '/admin/capacity', label: 'Capacity Intelligence', icon: ThermometerSnowflake },
+  { to: '/admin/surplus-shortfall', label: 'Surplus & Shortfall', icon: Scale },
+  { to: '/admin/tankers', label: 'Transportation', icon: Truck },
+  { to: '/admin/processing', label: 'Processing & Inventory', icon: Factory },
   { to: '/admin/alerts', label: 'Alerts & Recommendations', icon: Bell },
   { to: '/admin/reports', label: 'Reports & Analytics', icon: FileSpreadsheet },
   { to: '/admin/users', label: 'User Management', icon: Users },
   { to: '/admin/audit-logs', label: 'Audit Logs', icon: History },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
+]
+
+export const MANAGER_NAV_ITEMS = [
+  { to: '/manager', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/manager/centres', label: 'Collection Centres', icon: Building2 },
+  { to: '/manager/societies', label: 'Village Societies', icon: MapPin },
+  { to: '/manager/collections', label: 'Collection History', icon: ClipboardList, end: true },
+  { to: '/manager/forecasts', label: 'Forecasting', icon: TrendingUp },
+  { to: '/manager/seasonal', label: 'Seasonal Intelligence', icon: CloudRain },
+  { to: '/manager/capacity', label: 'Capacity Intelligence', icon: ThermometerSnowflake },
+  { to: '/manager/surplus-shortfall', label: 'Surplus & Shortfall', icon: Scale },
+  { to: '/manager/tankers', label: 'Transportation', icon: Truck },
+  { to: '/manager/processing', label: 'Processing & Inventory', icon: Factory },
+  { to: '/manager/alerts', label: 'Alerts & Recommendations', icon: Bell },
+  { to: '/manager/reports', label: 'Reports & Analytics', icon: FileSpreadsheet },
 ]
 
 export const OPERATOR_NAV_ITEMS = [
@@ -86,8 +112,14 @@ export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const isAdmin = user?.role === 'ADMIN'
-  const navItems = isAdmin ? ADMIN_NAV_ITEMS : OPERATOR_NAV_ITEMS
+  const isManager = user?.role === 'PROCUREMENT_MANAGER'
   const isDemo = Boolean(user?.organization?.is_demo)
+  const basePath = isAdmin ? '/admin' : isManager ? '/manager' : '/centre'
+  const baseItems = isAdmin ? ADMIN_NAV_ITEMS : isManager ? MANAGER_NAV_ITEMS : OPERATOR_NAV_ITEMS
+  const navItems =
+    (isAdmin || isManager) && isDemo
+      ? [...baseItems, { to: `${basePath}/demo-scenario`, label: 'Early Monsoon Demo', icon: PlayCircle }]
+      : baseItems
 
   return (
     <div className="min-h-screen bg-[#F4F7F8] flex">
@@ -179,7 +211,7 @@ export function AppLayout() {
                   </span>
                 )}
               </div>
-              {!isAdmin && user?.centre && (
+              {!isAdmin && !isManager && user?.centre && (
                 <p className="truncate text-xs text-slate-500">
                   Centre: <strong className="font-medium text-slate-700">{user.centre.name}</strong> ({user.centre.centre_code})
                 </p>

@@ -84,6 +84,11 @@ export function SettingsPage() {
         evening_cutoff_hour: s.evening_cutoff_hour ?? 21,
         operator_backdate_days: s.operator_backdate_days ?? 7,
         missing_lookback_days: s.missing_lookback_days ?? 3,
+        standard_tanker_capacity_l: s.standard_tanker_capacity_l ?? 10000,
+        default_daily_commitment_l: s.default_daily_commitment_l ?? '',
+        excess_powder_stock_tonnes: s.excess_powder_stock_tonnes ?? 500,
+        monsoon_rainfall_spike_mm: s.monsoon_rainfall_spike_mm ?? 25,
+        surplus_alert_threshold_l: s.surplus_alert_threshold_l ?? 10000,
       })
     } catch (err) {
       setLoadError(extractApiError(err))
@@ -124,6 +129,14 @@ export function SettingsPage() {
       evening_cutoff_hour: Number(values.evening_cutoff_hour),
       operator_backdate_days: Number(values.operator_backdate_days),
       missing_lookback_days: Number(values.missing_lookback_days),
+      standard_tanker_capacity_l: Number(values.standard_tanker_capacity_l),
+      default_daily_commitment_l:
+        values.default_daily_commitment_l !== '' && values.default_daily_commitment_l != null
+          ? Number(values.default_daily_commitment_l)
+          : null,
+      excess_powder_stock_tonnes: Number(values.excess_powder_stock_tonnes),
+      monsoon_rainfall_spike_mm: Number(values.monsoon_rainfall_spike_mm),
+      surplus_alert_threshold_l: Number(values.surplus_alert_threshold_l),
     }
 
     try {
@@ -262,6 +275,7 @@ export function SettingsPage() {
         <CardBody className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <FormField label="Default Method" htmlFor="set-method" required>
             <Select id="set-method" {...register('default_forecast_method')}>
+              <option value="SEASONAL_MULTI_FACTOR">Seasonal Multi-Factor</option>
               <option value="COMPARABLE_DAY_AVG">Comparable Day Avg</option>
               <option value="ROLLING_AVG">Rolling Avg</option>
               <option value="WEEKDAY_ADJUSTED_ROLLING">Weekday-Adjusted Rolling</option>
@@ -312,6 +326,31 @@ export function SettingsPage() {
           </FormField>
           <FormField label="Missing Lookback (Days)" htmlFor="set-mld" required error={errors.missing_lookback_days?.message}>
             <Input id="set-mld" type="number" min="1" max="14" {...register('missing_lookback_days', { required: true })} />
+          </FormField>
+        </CardBody>
+      </Card>
+
+      {/* Seasonal & Operational Planning Thresholds */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Seasonal & Operational Planning Thresholds</CardTitle>
+          <CardDescription>Configurable assumptions for tanker dispatch, monsoon onset, and surplus inventory alerts</CardDescription>
+        </CardHeader>
+        <CardBody className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <FormField label="Standard Tanker (L)" htmlFor="set-tanker" required>
+            <Input id="set-tanker" type="number" min="500" step="100" {...register('standard_tanker_capacity_l', { required: true })} />
+          </FormField>
+          <FormField label="Daily Commitment Fallback (L)" htmlFor="set-commit">
+            <Input id="set-commit" type="number" min="0" step="100" placeholder="Optional" {...register('default_daily_commitment_l')} />
+          </FormField>
+          <FormField label="Excess Powder Threshold (t)" htmlFor="set-powder" required>
+            <Input id="set-powder" type="number" min="0" step="10" {...register('excess_powder_stock_tonnes', { required: true })} />
+          </FormField>
+          <FormField label="Monsoon Rainfall Spike (mm)" htmlFor="set-rain" required>
+            <Input id="set-rain" type="number" min="1" step="0.5" {...register('monsoon_rainfall_spike_mm', { required: true })} />
+          </FormField>
+          <FormField label="Surplus Alert Threshold (L)" htmlFor="set-surplus" required>
+            <Input id="set-surplus" type="number" min="0" step="100" {...register('surplus_alert_threshold_l', { required: true })} />
           </FormField>
         </CardBody>
       </Card>

@@ -5,9 +5,12 @@ import {
   AlertTriangle,
   Bell,
   Building2,
+  CloudRain,
   Droplets,
+  MapPin,
   PlusCircle,
   RefreshCw,
+  Scale,
   ThermometerSnowflake,
   TrendingUp,
 } from 'lucide-react'
@@ -28,6 +31,7 @@ import {
   RiskBadge,
   SeverityBadge,
 } from '../../components/ui'
+import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
 import { dashboardService } from '../../services/dashboardService'
 import { extractApiError } from '../../utils/errors'
@@ -35,7 +39,10 @@ import { formatAlertType, formatPercent, formatShift } from '../../utils/formatt
 import { AdminDashboardCharts } from './AdminDashboardCharts'
 
 export function AdminDashboard() {
+  const { user } = useAuth()
   const { fmtDate, fmtDateTime, fmtLitres } = useSettings()
+  const isAdmin = user?.role === 'ADMIN'
+  const basePath = isAdmin ? '/admin' : '/manager'
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [overview, setOverview] = useState(null)
@@ -43,23 +50,26 @@ export function AdminDashboard() {
   const [outlook, setOutlook] = useState(null)
   const [perf, setPerf] = useState(null)
   const [comparison, setComparison] = useState(null)
+  const [societyContributions, setSocietyContributions] = useState(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const [ov, tr, out, pf, cmp] = await Promise.all([
+      const [ov, tr, out, pf, cmp, soc] = await Promise.all([
         dashboardService.getOverview(),
         dashboardService.getCollectionTrends(),
         dashboardService.getForecastOutlook({ days: 7 }),
         dashboardService.getForecastPerformance({ days: 14 }),
         dashboardService.getCentreComparison(),
+        dashboardService.getSocietyContributions(),
       ])
       setOverview(ov)
       setTrends(tr)
       setOutlook(out)
       setPerf(pf)
       setComparison(cmp)
+      setSocietyContributions(soc)
     } catch (err) {
       setError(extractApiError(err))
     } finally {
@@ -96,12 +106,21 @@ export function AdminDashboard() {
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh
             </Button>
-            <Link to="/admin/collections/new">
-              <Button size="sm">
-                <PlusCircle className="h-3.5 w-3.5" />
-                Record Collection
-              </Button>
-            </Link>
+            {isAdmin ? (
+              <Link to="/admin/collections/new">
+                <Button size="sm">
+                  <PlusCircle className="h-3.5 w-3.5" />
+                  Record Collection
+                </Button>
+              </Link>
+            ) : (
+              <Link to={`${basePath}/surplus-shortfall`}>
+                <Button size="sm">
+                  <Scale className="h-3.5 w-3.5" />
+                  Surplus & Shortfall
+                </Button>
+              </Link>
+            )}
           </>
         }
       />
@@ -149,11 +168,53 @@ export function AdminDashboard() {
         />
       </div>
 
+      {/* Agritech Procurement & Seasonal Intelligence KPI Strip */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          label="Yesterday & 7-Day Avg"
+          value={fmtLitres(kpis.yesterday_collection_l)}
+          subtitle={`7d avg ${fmtLitres(kpis.week_avg_collection_l)} · 30d avg ${fmtLitres(kpis.month_avg_collection_l)}`}
+          icon={Droplets}
+        />
+        <KpiCard
+          label="Active Network & Farmers"
+          value={`${kpis.active_societies ?? 0} Societies`}
+          subtitle={`${kpis.active_centres ?? 0} active centres · ${kpis.active_farmers_total != null ? `${kpis.active_farmers_total.toLocaleString()} producers` : 'Farmer count n/a'}`}
+          icon={MapPin}
+        />
+        <KpiCard
+          label="Seasonal & Chilling Pressure"
+          value={kpis.monsoon_status ? kpis.monsoon_status.replaceAll('_', ' ') : 'BASELINE'}
+          subtitle={`Utilisation ${formatPercent(kpis.capacity_utilization_pct)} · Δ ${kpis.expected_change_pct != null ? `${kpis.expected_change_pct > 0 ? '+' : ''}${kpis.expected_change_pct}%` : '—'}`}
+          icon={CloudRain}
+          tone={kpis.turning_point_detected ? 'amber' : 'default'}
+        />
+        <KpiCard
+          label="Surplus / Shortfall Outlook"
+          value={
+            (kpis.potential_surplus_l ?? 0) > 0
+              ? `+${fmtLitres(kpis.potential_surplus_l)}`
+              : (kpis.potential_shortfall_l ?? 0) > 0
+                ? `-${fmtLitres(kpis.potential_shortfall_l)}`
+                : 'Balanced'
+          }
+          subtitle={`${kpis.high_risk_alerts ?? 0} high/critical alerts open`}
+          icon={Scale}
+          tone={
+            (kpis.potential_surplus_l ?? 0) > 0 || (kpis.potential_shortfall_l ?? 0) > 0
+              ? 'amber'
+              : 'green'
+          }
+        />
+      </div>
+
       <AdminDashboardCharts
         trends={trends}
         outlook={outlook}
         perf={perf}
         comparison={comparison}
+        societyContributions={societyContributions}
+        basePath={basePath}
       />
 
       {/* Operational Lists Row */}
@@ -161,7 +222,7 @@ export function AdminDashboard() {
         <Card className="lg:col-span-1">
           <CardHeader
             action={
-              <Link to="/admin/capacity" className="text-xs font-medium text-[#159B91] hover:underline">
+              <Link to={`${basePath}/capacity`} className="text-xs font-medium text-[#159B91] hover:underline">
                 All Centres
               </Link>
             }
@@ -180,7 +241,7 @@ export function AdminDashboard() {
                   <li key={item.centre_id} className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-slate-50/70">
                     <div className="min-w-0">
                       <Link
-                        to={`/admin/centres/${item.centre_id}`}
+                        to={`${basePath}/centres/${item.centre_id}`}
                         className="block truncate text-sm font-semibold text-slate-900 hover:text-[#159B91]"
                       >
                         {item.centre_name}
@@ -205,7 +266,7 @@ export function AdminDashboard() {
         <Card className="lg:col-span-1">
           <CardHeader
             action={
-              <Link to="/admin/alerts" className="text-xs font-medium text-[#159B91] hover:underline">
+              <Link to={`${basePath}/alerts`} className="text-xs font-medium text-[#159B91] hover:underline">
                 Manage Alerts
               </Link>
             }
@@ -245,7 +306,7 @@ export function AdminDashboard() {
         <Card className="lg:col-span-1">
           <CardHeader
             action={
-              <Link to="/admin/collections" className="text-xs font-medium text-[#159B91] hover:underline">
+              <Link to={`${basePath}/collections`} className="text-xs font-medium text-[#159B91] hover:underline">
                 All Entries
               </Link>
             }

@@ -11,17 +11,20 @@ app/
   main.py                  # FastAPI entry point, CORS, exception handlers, /health
   core/                    # Environment configuration (config.py) & JSON error envelopes (errors.py)
   database/                # SQLAlchemy 2.0 engine & request-scoped session dependency
-  models/                  # 15 PostgreSQL ORM tables (core, operations, security)
+  models/                  # 21 PostgreSQL ORM tables (core, operations, agritech, security)
   schemas/                 # Pydantic v2 request/response models (extra="forbid" on inputs)
-  security/                # Argon2id + PyJWT (crypto.py), RBAC/tenant deps (deps.py), rate limiter
+  security/                # Argon2id + PyJWT (crypto.py), RBAC/tenant deps (ADMIN, PROCUREMENT_MANAGER, OPERATOR)
   services/
     audit.py               # Structured non-secret audit logger
     email.py               # SMTP reset email delivery or dev .outbox/ writer
     queries.py             # Shared forecast deduplication, actual intake lookup, session revocation
     serializers.py         # Single-source ORM -> Pydantic response serializers
-    dashboard.py           # Dashboard KPIs, centre comparison, trends, accuracy & outlook queries
-    reports.py             # Dispatch-table builders for 8 union reports
-  forecasting/engine.py    # Pure statistical forecasting & chronological walk-forward evaluation
+    weather.py             # Open-Meteo daily sync & offline API_UNAVAILABLE fallback
+    seasonal.py            # THI heat-stress, monsoon turning-point & illustrative reference context
+    planning.py            # Processing plant inventory, tanker requirements & surplus/shortfall analysis
+    dashboard.py           # Dashboard KPIs, society contributions, comparison, trends & outlook
+    reports.py             # Dispatch-table builders for 13 union & operational reports
+  forecasting/engine.py    # Seasonal multi-factor + baseline models, monsoon simulator & backtests
   capacity/service.py      # Available capacity, utilization %, staleness & risk classification
   alerts/service.py        # Deterministic risk/anomaly/missing-entry alerts with deduplication
   routes/                  # Thin HTTP handlers delegating domain work to services/

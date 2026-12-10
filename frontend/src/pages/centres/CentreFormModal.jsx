@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { Button, FormAlert, FormField, Input, Modal, useToast } from '../../components/ui'
+import { Button, FormAlert, FormField, Input, Modal, Select, useToast } from '../../components/ui'
 import { centresService } from '../../services/centresService'
+import { planningService } from '../../services/planningService'
+import { societiesService } from '../../services/societiesService'
 import { applyServerFieldErrors, extractApiError } from '../../utils/errors'
 
 const EMPTY_CENTRE = {
   centre_code: '',
   name: '',
+  society_id: '',
+  processing_plant_id: '',
+  route_name: '',
+  daily_collection_limit_l: '',
   location: '',
   district: '',
   state: '',
@@ -20,6 +26,8 @@ export function CentreFormModal({ open, onClose, initialCentre, onSaved }) {
   const toast = useToast()
   const isEdit = Boolean(initialCentre)
   const [formError, setFormError] = useState(null)
+  const [societies, setSocieties] = useState([])
+  const [plants, setPlants] = useState([])
 
   const {
     register,
@@ -31,12 +39,18 @@ export function CentreFormModal({ open, onClose, initialCentre, onSaved }) {
 
   useEffect(() => {
     if (!open) return
+    societiesService.list({ page_size: 100 }).then((r) => setSocieties(r?.items || [])).catch(() => {})
+    planningService.listPlants().then((r) => setPlants(r?.items || [])).catch(() => {})
     setFormError(null)
     reset(
       initialCentre
         ? {
             centre_code: initialCentre.centre_code || '',
             name: initialCentre.name || '',
+            society_id: initialCentre.society_id ? String(initialCentre.society_id) : '',
+            processing_plant_id: initialCentre.processing_plant_id ? String(initialCentre.processing_plant_id) : '',
+            route_name: initialCentre.route_name || '',
+            daily_collection_limit_l: initialCentre.daily_collection_limit_l ?? '',
             location: initialCentre.location || '',
             district: initialCentre.district || '',
             state: initialCentre.state || '',
@@ -54,6 +68,11 @@ export function CentreFormModal({ open, onClose, initialCentre, onSaved }) {
     const payload = {
       centre_code: values.centre_code.trim().toUpperCase(),
       name: values.name.trim(),
+      society_id: values.society_id ? Number(values.society_id) : null,
+      processing_plant_id: values.processing_plant_id ? Number(values.processing_plant_id) : null,
+      route_name: values.route_name.trim() || null,
+      daily_collection_limit_l:
+        values.daily_collection_limit_l !== '' ? Number(values.daily_collection_limit_l) : null,
       location: values.location.trim() || null,
       district: values.district.trim() || null,
       state: values.state.trim() || null,
@@ -188,6 +207,43 @@ export function CentreFormModal({ open, onClose, initialCentre, onSaved }) {
               {...register('longitude', {
                 validate: (v) => v === '' || (Number(v) >= -180 && Number(v) <= 180) || 'Must be between -180 and 180',
               })}
+            />
+          </FormField>
+
+          <FormField label="Village Society (optional)" htmlFor="centre-society">
+            <Select id="centre-society" {...register('society_id')}>
+              <option value="">Direct / Unassigned</option>
+              {societies.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.society_code} — {s.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+
+          <FormField label="Processing Plant (optional)" htmlFor="centre-plant">
+            <Select id="centre-plant" {...register('processing_plant_id')}>
+              <option value="">Unassigned</option>
+              {plants.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.plant_code} — {p.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+
+          <FormField label="Transport Route (optional)" htmlFor="centre-route">
+            <Input id="centre-route" placeholder="e.g. Route-N1" {...register('route_name')} />
+          </FormField>
+
+          <FormField label="Daily Procurement Limit (L, optional)" htmlFor="centre-limit">
+            <Input
+              id="centre-limit"
+              type="number"
+              min="1"
+              step="any"
+              placeholder="e.g. 60000"
+              {...register('daily_collection_limit_l')}
             />
           </FormField>
         </div>

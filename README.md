@@ -27,10 +27,10 @@ MILKCAST/
       database/        # SQLAlchemy engine, Base & session dependency
       forecasting/     # Comparable-day, rolling, weekday-adjusted & chronological backtest
       models/          # PostgreSQL ORM tables & constraints
-      routes/          # Thin REST API routers (/api/v1/*) delegating to services
+      routes/          # Thin REST API routers (/api/v1/*) delegating to services (incl. societies, environment, planning)
       schemas/         # Strict Pydantic input/output models (extra="forbid")
-      security/        # Argon2id, JWT, RBAC/tenant deps, sliding-window rate limiter
-      services/        # Shared serializers, queries, dashboard, reports, audit & email
+      security/        # Argon2id, JWT, RBAC/tenant deps (ADMIN, PROCUREMENT_MANAGER, OPERATOR), rate limiter
+      services/        # Shared serializers, queries, dashboard, reports, weather, seasonal, planning & audit
       utils/           # Timezone, pagination, sorting & formula-safe CSV export
     migrations/        # Alembic database migrations
     tests/             # Pytest integration & security test suite
@@ -44,7 +44,7 @@ MILKCAST/
       context/         # In-memory AuthContext & SettingsContext
       hooks/           # Reusable hooks
       layouts/         # Responsive AppLayout (role-based sidebar) & AuthLayout
-      pages/           # Admin (/admin/*), Operator (/centre/*) & Auth pages
+      pages/           # Admin (/admin/*), Procurement Manager (/manager/*), Operator (/centre/*) & Auth pages
       routes/          # ProtectedRoute & RoleRoute guards
       services/        # Axios client (single-flight refresh + CSRF) & domain API modules
       utils/           # Formatters & error extractors
@@ -121,7 +121,7 @@ cd backend
 
 ### 5. Seed Synthetic Demonstration Data (Development Only)
 
-Populates a clearly marked `DEMO_SAHYADRI` organization (`is_demo=True`) with 3 centres, 3 operators, 45 days of synthetic morning/evening collections, capacity snapshots, forecasts, and alerts. Refuses to run in `ENVIRONMENT=production`.
+Populates a clearly marked `DEMO_SAHYADRI` organization (`is_demo=True`) with 2 processing plants, 3 village societies, 3 centres, Admin/Manager/Operator logins, 45 days of synthetic morning/evening collections (with an early monsoon onset ramp), weather & environmental logs, fleet tankers, inventory & supply commitments, capacity snapshots, forecasts, and alerts. Refuses to run in `ENVIRONMENT=production`.
 
 ```powershell
 cd backend
@@ -130,6 +130,7 @@ cd backend
 
 Default development demo credentials (override via `DEMO_ADMIN_PASSWORD` / `DEMO_OPERATOR_PASSWORD`):
 - **Union Admin:** `admin@demo.milkcast.org` / `MilkcastAdmin!2026`
+- **Procurement Manager:** `manager@demo.milkcast.org` / `MilkcastMgr!2026`
 - **Operators:** `operator.north@demo.milkcast.org`, `operator.east@demo.milkcast.org`, `operator.south@demo.milkcast.org` / `MilkcastOper!2026`
 
 ### 6. Run Backend & Frontend

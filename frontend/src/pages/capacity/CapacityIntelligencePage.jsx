@@ -28,7 +28,8 @@ import { SnapshotModal } from './SnapshotModal'
 export function CapacityIntelligencePage() {
   const { user } = useAuth()
   const { settings, fmtDate, fmtLitres } = useSettings()
-  const isAdmin = user?.role === 'ADMIN'
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'PROCUREMENT_MANAGER'
+  const basePath = user?.role === 'ADMIN' ? '/admin' : user?.role === 'PROCUREMENT_MANAGER' ? '/manager' : '/centre'
   const centres = useCentresList({ activeOnly: true, enabled: isAdmin })
 
   const defaultTargetDate = addDaysIso(settings?.today || getTodayIso(), 1)
@@ -92,7 +93,7 @@ export function CapacityIntelligencePage() {
         title={isAdmin ? 'Chilling Capacity Intelligence' : 'Centre Capacity Status'}
         subtitle="Match live chilling tank availability against predicted milk arrivals."
         breadcrumbs={[
-          { label: isAdmin ? 'Dashboard' : 'My Dashboard', to: isAdmin ? '/admin' : '/centre' },
+          { label: isAdmin ? 'Dashboard' : 'My Dashboard', to: basePath },
           { label: isAdmin ? 'Capacity Intelligence' : 'Capacity Status' },
         ]}
         actions={
@@ -192,7 +193,7 @@ export function CapacityIntelligencePage() {
                   <div>
                     {isAdmin ? (
                       <Link
-                        to={`/admin/centres/${r.centre_id}`}
+                        to={`${basePath}/centres/${r.centre_id}`}
                         onClick={(e) => e.stopPropagation()}
                         className="font-semibold text-slate-900 hover:text-[#159B91]"
                       >

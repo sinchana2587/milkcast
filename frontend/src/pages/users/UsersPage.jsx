@@ -117,7 +117,7 @@ export function UsersPage() {
     <div className="space-y-6">
       <PageHeader
         title="User Management"
-        subtitle="Manage cooperative administrators, centre operators, and centre assignments."
+        subtitle="Manage cooperative administrators, procurement managers, centre operators, and centre assignments."
         breadcrumbs={[{ label: 'Dashboard', to: '/admin' }, { label: 'User Management' }]}
         actions={
           <Button
@@ -127,7 +127,7 @@ export function UsersPage() {
             }}
           >
             <Plus className="h-4 w-4" />
-            Add Operator
+            Add User
           </Button>
         }
       />
@@ -159,6 +159,7 @@ export function UsersPage() {
             >
               <option value="">All roles</option>
               <option value="ADMIN">Admin</option>
+              <option value="PROCUREMENT_MANAGER">Procurement Manager</option>
               <option value="OPERATOR">Operator</option>
             </Select>
 
@@ -221,7 +222,11 @@ export function UsersPage() {
                 {
                   key: 'role',
                   label: 'Role',
-                  render: (r) => <Badge tone={r.role === 'ADMIN' ? 'navy' : 'teal'}>{r.role}</Badge>,
+                  render: (r) => (
+                    <Badge tone={r.role === 'ADMIN' ? 'navy' : r.role === 'PROCUREMENT_MANAGER' ? 'amber' : 'teal'}>
+                      {r.role}
+                    </Badge>
+                  ),
                 },
                 {
                   key: 'centre_name',

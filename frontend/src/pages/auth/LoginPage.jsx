@@ -50,6 +50,7 @@ export function LoginPage() {
       const canUseRequested =
         requestedPath &&
         ((loggedUser?.role === 'ADMIN' && requestedPath.startsWith('/admin')) ||
+          (loggedUser?.role === 'PROCUREMENT_MANAGER' && requestedPath.startsWith('/manager')) ||
           (loggedUser?.role === 'OPERATOR' && requestedPath.startsWith('/centre')))
 
       navigate(canUseRequested ? requestedPath : roleHome, { replace: true })

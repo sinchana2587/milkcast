@@ -10,7 +10,22 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.database.session import SessionLocal
-from app.routes import alerts, audit, auth, capacity, centres, collections, dashboard, forecasts, reports, settings as settings_route, users
+from app.routes import (
+    alerts,
+    audit,
+    auth,
+    capacity,
+    centres,
+    collections,
+    dashboard,
+    environment,
+    forecasts,
+    planning,
+    reports,
+    settings as settings_route,
+    societies,
+    users,
+)
 
 cfg = get_settings()
 
@@ -39,10 +54,13 @@ register_exception_handlers(app)
 
 api = APIRouter(prefix=cfg.API_PREFIX)
 api.include_router(auth.router)
+api.include_router(societies.router)
 api.include_router(centres.router)
 api.include_router(collections.router)
+api.include_router(environment.router)
 api.include_router(forecasts.router)
 api.include_router(capacity.router)
+api.include_router(planning.router)
 api.include_router(alerts.router)
 api.include_router(dashboard.router)
 api.include_router(reports.router)

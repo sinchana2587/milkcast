@@ -104,8 +104,8 @@ def create_operator(
         email=email,
         phone=body.phone,
         password_hash=hash_password(body.temporary_password),
-        role=Role.OPERATOR.value,
-        centre_id=centre.id if centre else None,
+        role=body.role,
+        centre_id=centre.id if (centre and body.role == Role.OPERATOR.value) else None,
         is_active=True,
         must_change_password=True,
     )

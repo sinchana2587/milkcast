@@ -35,4 +35,9 @@ export const collectionsService = {
   async exportCsv(params = {}) {
     return downloadCsv('/collections/export', cleanParams(params), 'milkcast-collections.csv')
   },
+
+  async importCsv(payload) {
+    const { data } = await api.post('/collections/import', payload)
+    return data
+  },
 }

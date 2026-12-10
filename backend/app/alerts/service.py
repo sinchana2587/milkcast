@@ -25,7 +25,9 @@ from app.models import (
     RiskLevel,
     Shift,
 )
-from app.utils.common import daterange, local_now, round_or_none, utcnow
+from app.services.planning import compute_surplus_and_shortfall
+from app.services.seasonal import build_seasonal_summary
+from app.utils.common import daterange, local_now, utcnow
 
 
 def _upsert_alert(
@@ -317,6 +319,148 @@ def evaluate_capacity_and_forecast_alerts(
         alerts.append(al)
         created_cnt += int(cr)
         updated_cnt += int(up)
+
+    # Agritech seasonal, environmental, weather-availability & union surplus/shortfall checks
+    if centres:
+        anchor_centre = centres[0]
+        as_of = local_now(org_settings.timezone).date()
+        seasonal = build_seasonal_summary(
+            db,
+            organization_id=organization_id,
+            as_of_date=as_of,
+            org_settings=org_settings,
+        )
+        if seasonal["turning_point_detected"]:
+            al, cr, up = _upsert_alert(
+                db,
+                organization_id=organization_id,
+                centre_id=anchor_centre.id,
+                dedup_key=f"monsoon:{organization_id}:{as_of.strftime('%Y-%m')}",
+                alert_type=AlertType.MONSOON_TRANSITION.value,
+                severity=AlertSeverity.WARNING.value,
+                title=f"Seasonal / monsoon transition detected ({seasonal['monsoon_status']})",
+                message=" ".join(seasonal["turning_point_reasons"]),
+                recommendation="Switch forecasting runs to Seasonal Multi-Factor mode and verify standby tanker & chilling headroom.",
+                target_date=target_date,
+                details={"monsoon_status": seasonal["monsoon_status"], "observed_rainfall_7d_mm": seasonal["observed_rainfall_7d_mm"]},
+            )
+            alerts.append(al)
+            created_cnt += int(cr)
+            updated_cnt += int(up)
+
+        if seasonal["weather_observed_count"] == 0:
+            al, cr, up = _upsert_alert(
+                db,
+                organization_id=organization_id,
+                centre_id=anchor_centre.id,
+                dedup_key=f"weather-unavail:{organization_id}",
+                alert_type=AlertType.WEATHER_DATA_UNAVAILABLE.value,
+                severity=AlertSeverity.INFO.value,
+                title="Weather observations unavailable",
+                message="No observed weather records exist for the past 30 days. Seasonal forecasting will rely on local intake history alone.",
+                recommendation="Sync weather via Open-Meteo or enter manual district rainfall & temperature observations.",
+                target_date=target_date,
+            )
+            alerts.append(al)
+            created_cnt += int(cr)
+            updated_cnt += int(up)
+
+        fodder = seasonal.get("latest_fodder_availability")
+        if fodder in ("SHORTAGE", "CRITICAL"):
+            al, cr, up = _upsert_alert(
+                db,
+                organization_id=organization_id,
+                centre_id=anchor_centre.id,
+                dedup_key=f"fodder:{organization_id}:{fodder}",
+                alert_type=AlertType.FODDER_SHORTAGE.value,
+                severity=AlertSeverity.HIGH.value if fodder == "CRITICAL" else AlertSeverity.WARNING.value,
+                title=f"Fodder {fodder.lower()} reported",
+                message=f"Latest union environmental observation reports fodder availability as {fodder}. Supply yields may soften if shortages persist.",
+                recommendation="Coordinate dry/green fodder supply support through village societies and monitor shortfall exposure.",
+                target_date=target_date,
+            )
+            alerts.append(al)
+            created_cnt += int(cr)
+            updated_cnt += int(up)
+
+        herd = seasonal.get("latest_herd_health")
+        thi = seasonal.get("heat_stress_thi")
+        if herd in ("HEAT_STRESS", "MODERATE_ISSUE", "DISEASE_OUTBREAK") or (thi is not None and thi >= 80.0):
+            al, cr, up = _upsert_alert(
+                db,
+                organization_id=organization_id,
+                centre_id=anchor_centre.id,
+                dedup_key=f"herd:{organization_id}:{herd or 'THI'}",
+                alert_type=AlertType.HERD_HEALTH_CONCERN.value,
+                severity=AlertSeverity.HIGH.value if herd == "DISEASE_OUTBREAK" else AlertSeverity.WARNING.value,
+                title="Herd health / heat-stress indicator flagged",
+                message=(
+                    f"Latest herd health status: {herd or 'Normal'} (THI: {thi if thi is not None else 'N/A'}). "
+                    "Statistical signal for veterinary & procurement review."
+                ),
+                recommendation="Engage animal husbandry teams at affected village societies and verify intake trends.",
+                target_date=target_date,
+            )
+            alerts.append(al)
+            created_cnt += int(cr)
+            updated_cnt += int(up)
+
+        plan = compute_surplus_and_shortfall(
+            db,
+            organization_id=organization_id,
+            target_date=target_date,
+            org_settings=org_settings,
+            centres=centres,
+        )
+        if plan["potential_surplus_l"] >= float(org_settings.surplus_alert_threshold_l):
+            caution = (
+                f" Existing milk powder inventory ({plan['milk_powder_inventory_tonnes']:.1f} t) is already elevated; prioritise liquid evacuation or external sales first."
+                if plan["powder_inventory_high"]
+                else " Coordinate pre-booked tanker dispatch and plant throughput."
+            )
+            al, cr, up = _upsert_alert(
+                db,
+                organization_id=organization_id,
+                centre_id=anchor_centre.id,
+                dedup_key=f"surplus:{organization_id}:{target_date.isoformat()}",
+                alert_type=AlertType.POTENTIAL_SURPLUS.value,
+                severity=AlertSeverity.HIGH.value,
+                title=f"Potential union milk surplus ({plan['potential_surplus_l']:,.0f} L) on {target_date.isoformat()}",
+                message=(
+                    f"Predicted procurement ({plan['predicted_procurement_l']:,.0f} L) exceeds current chilling/handling limits "
+                    f"with estimated {plan['tanker_summary']['estimated_additional_loads']} tanker load(s) needed.{caution}"
+                ),
+                recommendation="Review Tanker Planning and Processing & Inventory before milk arrives.",
+                target_date=target_date,
+                expected_milk_l=plan["predicted_procurement_l"],
+                available_capacity_l=plan["available_chilling_capacity_l"],
+                excess_l=plan["potential_surplus_l"],
+            )
+            alerts.append(al)
+            created_cnt += int(cr)
+            updated_cnt += int(up)
+
+        if plan["potential_shortfall_l"] > 0:
+            al, cr, up = _upsert_alert(
+                db,
+                organization_id=organization_id,
+                centre_id=anchor_centre.id,
+                dedup_key=f"shortfall:{organization_id}:{target_date.isoformat()}",
+                alert_type=AlertType.POTENTIAL_SHORTFALL.value,
+                severity=AlertSeverity.HIGH.value,
+                title=f"Potential milk shortfall ({plan['potential_shortfall_l']:,.0f} L) on {target_date.isoformat()}",
+                message=(
+                    f"Predicted procurement ({plan['predicted_procurement_l']:,.0f} L) is below committed requirement "
+                    f"({plan['committed_requirement_l']:,.0f} L)."
+                ),
+                recommendation="Alert procurement managers early, inspect high-yield societies, and review usable stock.",
+                target_date=target_date,
+                expected_milk_l=plan["predicted_procurement_l"],
+                excess_l=plan["potential_shortfall_l"],
+            )
+            alerts.append(al)
+            created_cnt += int(cr)
+            updated_cnt += int(up)
 
     db.flush()
     return alerts, created_cnt, updated_cnt

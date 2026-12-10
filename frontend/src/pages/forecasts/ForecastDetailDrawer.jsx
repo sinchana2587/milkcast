@@ -27,6 +27,8 @@ export function ForecastDetailDrawer({ forecastId, onClose }) {
 
   const observations = forecast?.observations || forecast?.details?.observations || []
   const methodExplanation = forecast?.method_explanation || forecast?.details?.method_explanation
+  const explanation = forecast?.explanation
+  const factors = forecast?.details?.factors || []
   const warnings = forecast?.warnings || forecast?.details?.warnings || []
 
   return (
@@ -98,6 +100,27 @@ export function ForecastDetailDrawer({ forecastId, onClose }) {
                   <li key={i}>{w}</li>
                 ))}
               </ul>
+            </div>
+          )}
+
+          {explanation && (
+            <div className="rounded-lg border border-[#159B91]/30 bg-teal-50/50 p-3.5 text-xs text-slate-800">
+              <h4 className="font-semibold uppercase tracking-wider text-[#143A2F]">
+                Operational Explanation & Drivers
+              </h4>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-700">{explanation}</p>
+              {factors.length > 0 && (
+                <ul className="mt-2.5 space-y-1 border-t border-teal-200/60 pt-2 text-xs text-slate-600">
+                  {factors.map((f, idx) => (
+                    <li key={idx} className="flex items-center justify-between gap-2">
+                      <span>{f.label || f.factor}</span>
+                      <span className="font-semibold text-slate-800 tabular-nums">
+                        {f.adjustment_pct != null ? `${f.adjustment_pct >= 0 ? '+' : ''}${f.adjustment_pct}%` : f.value}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 

@@ -26,6 +26,12 @@ import { AlertDetailDrawer } from './AlertDetailDrawer'
 const ALERT_TYPES = [
   'CAPACITY_WARNING',
   'OVER_CAPACITY_RISK',
+  'POTENTIAL_SURPLUS',
+  'POTENTIAL_SHORTFALL',
+  'MONSOON_TRANSITION',
+  'FODDER_SHORTAGE',
+  'HERD_HEALTH_CONCERN',
+  'WEATHER_DATA_UNAVAILABLE',
   'UNUSUAL_INCREASE',
   'UNUSUAL_DECREASE',
   'UNUSUAL_TREND',
@@ -38,7 +44,8 @@ export function AlertsPage() {
   const { user } = useAuth()
   const { fmtDate, fmtDateTime } = useSettings()
   const toast = useToast()
-  const isAdmin = user?.role === 'ADMIN'
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'PROCUREMENT_MANAGER'
+  const basePath = user?.role === 'ADMIN' ? '/admin' : user?.role === 'PROCUREMENT_MANAGER' ? '/manager' : '/centre'
   const centres = useCentresList({ enabled: isAdmin })
 
   const [statusFilter, setStatusFilter] = useState('')
@@ -160,7 +167,7 @@ export function AlertsPage() {
         title={isAdmin ? 'Alerts & Recommendations' : 'My Centre Alerts'}
         subtitle="Operational capacity risks, unusual arrival shifts, and missing submission notifications."
         breadcrumbs={[
-          { label: isAdmin ? 'Dashboard' : 'My Dashboard', to: isAdmin ? '/admin' : '/centre' },
+          { label: isAdmin ? 'Dashboard' : 'My Dashboard', to: basePath },
           { label: isAdmin ? 'Alerts & Recommendations' : 'My Alerts' },
         ]}
         actions={

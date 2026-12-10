@@ -15,6 +15,7 @@ from app.database.session import get_db
 from app.forecasting.engine import (
     evaluate_methods_chronological,
     generate_forecasts,
+    simulate_monsoon_scenario,
 )
 from app.models import CollectionCentre, Forecast, ForecastEvaluation, Role, User
 from app.schemas.common import Page
@@ -24,9 +25,16 @@ from app.schemas.domain import (
     ForecastGenerateRequest,
     ForecastGenerateResponse,
     ForecastOut,
+    MonsoonScenarioRequest,
     SkippedForecast,
 )
-from app.security.deps import allowed_centre_ids, get_authorized_centre, get_current_user, get_org_settings, require_admin
+from app.security.deps import (
+    allowed_centre_ids,
+    get_authorized_centre,
+    get_current_user,
+    get_org_settings,
+    require_manager_or_admin,
+)
 from app.services.audit import record_audit
 from app.services.queries import fetch_actual_lookup, latest_forecasts_by_key
 from app.services.serializers import serialize_forecast
@@ -40,7 +48,7 @@ def generate_org_forecasts(
     body: ForecastGenerateRequest,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_admin)],
+    admin: Annotated[User, Depends(require_manager_or_admin)],
 ):
     org_settings = get_org_settings(db, admin.organization_id)
     today = local_today(org_settings.timezone)
@@ -324,7 +332,7 @@ def evaluate_forecasts(
     body: ForecastEvaluateRequest,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_admin)],
+    admin: Annotated[User, Depends(require_manager_or_admin)],
 ):
     if body.start_date > body.end_date:
         raise validation_error("start_date must be on or before end_date")
@@ -363,6 +371,117 @@ def evaluate_forecasts(
     )
     db.commit()
     return {"results": [EvaluationOut.model_validate(r) for r in results], "skipped": skipped}
+
+
+@router.get("/hierarchy")
+def forecast_hierarchy(
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    days: int = Query(7, ge=1, le=30),
+):
+    """Returns persisted DAILY & shift forecasts aggregated at Union, Village Society, and Centre levels."""
+    org_settings = get_org_settings(db, user.organization_id)
+    tomorrow = local_today(org_settings.timezone) + timedelta(days=1)
+    end_d = tomorrow + timedelta(days=days - 1)
+    cids = allowed_centre_ids(db, user, None, active_only=True)
+    if not cids:
+        return {"start_date": tomorrow, "end_date": end_d, "union_daily": [], "by_society": []}
+
+    centres = {
+        c.id: c
+        for c in db.scalars(
+            select(CollectionCentre).options(joinedload(CollectionCentre.society)).where(CollectionCentre.id.in_(cids))
+        ).all()
+    }
+    rows = list(
+        db.scalars(
+            select(Forecast)
+            .where(
+                Forecast.centre_id.in_(cids),
+                Forecast.target_date >= tomorrow,
+                Forecast.target_date <= end_d,
+            )
+            .order_by(Forecast.target_date.asc(), Forecast.generated_at.desc(), Forecast.id.desc())
+        ).all()
+    )
+    latest = latest_forecasts_by_key(rows, include_shift=True)
+
+    union_by_day: dict[date, dict] = {}
+    soc_acc: dict[str, dict] = {}
+
+    for (cid, d, sh), f in latest.items():
+        if sh != "DAILY":
+            continue
+        c = centres[cid]
+        pred = float(f.predicted_litres)
+        u_slot = union_by_day.setdefault(d, {"date": d, "predicted_l": 0.0, "morning_l": 0.0, "evening_l": 0.0, "centres": 0})
+        u_slot["predicted_l"] = round(u_slot["predicted_l"] + pred, 2)
+        u_slot["centres"] += 1
+        fm = latest.get((cid, d, "MORNING"))
+        fe = latest.get((cid, d, "EVENING"))
+        if fm:
+            u_slot["morning_l"] = round(u_slot["morning_l"] + float(fm.predicted_litres), 2)
+        if fe:
+            u_slot["evening_l"] = round(u_slot["evening_l"] + float(fe.predicted_litres), 2)
+
+        soc_key = f"soc:{c.society.id}" if c.society else "unassigned"
+        s_slot = soc_acc.setdefault(
+            soc_key,
+            {
+                "society_id": c.society.id if c.society else None,
+                "society_name": c.society.name if c.society else "Direct Union Centres (No Society)",
+                "society_code": c.society.society_code if c.society else "DIRECT",
+                "total_horizon_predicted_l": 0.0,
+                "centre_ids": set(),
+                "days": set(),
+            },
+        )
+        s_slot["total_horizon_predicted_l"] = round(s_slot["total_horizon_predicted_l"] + pred, 2)
+        s_slot["centre_ids"].add(cid)
+        s_slot["days"].add(d)
+
+    by_society = [
+        {
+            "society_id": v["society_id"],
+            "society_name": v["society_name"],
+            "society_code": v["society_code"],
+            "centre_count": len(v["centre_ids"]),
+            "total_horizon_predicted_l": v["total_horizon_predicted_l"],
+            "avg_daily_predicted_l": round(v["total_horizon_predicted_l"] / len(v["days"]), 2) if v["days"] else 0.0,
+        }
+        for v in sorted(soc_acc.values(), key=lambda x: x["total_horizon_predicted_l"], reverse=True)
+    ]
+    return {
+        "start_date": tomorrow,
+        "end_date": end_d,
+        "union_daily": [union_by_day[k] for k in sorted(union_by_day)],
+        "by_society": by_society,
+    }
+
+
+@router.post("/simulate-monsoon")
+def simulate_monsoon(
+    body: MonsoonScenarioRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_manager_or_admin)],
+):
+    org_settings = get_org_settings(db, user.organization_id)
+    tomorrow = local_today(org_settings.timezone) + timedelta(days=1)
+    cids = allowed_centre_ids(db, user, None, active_only=True)
+    if not cids:
+        raise validation_error("No active collection centres available for simulation.")
+    centres = list(db.scalars(select(CollectionCentre).where(CollectionCentre.id.in_(cids)).order_by(CollectionCentre.name)).all())
+    return simulate_monsoon_scenario(
+        db,
+        organization_id=user.organization_id,
+        centres=centres,
+        start_date=tomorrow,
+        horizon_days=body.horizon_days,
+        simulated_7d_rainfall_mm=body.simulated_7d_rainfall_mm,
+        simulated_fodder_status=body.simulated_fodder_status,
+        simulated_herd_health=body.simulated_herd_health,
+        org_settings=org_settings,
+    )
 
 
 @router.get("/{forecast_id}", response_model=ForecastOut)

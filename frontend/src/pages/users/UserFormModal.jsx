@@ -9,6 +9,7 @@ const EMPTY_VALUES = {
   name: '',
   email: '',
   phone: '',
+  role: 'OPERATOR',
   temporary_password: '',
   centre_id: '',
 }
@@ -22,9 +23,12 @@ export function UserFormModal({ open, onClose, initialUser, centres, onSaved }) 
     register,
     handleSubmit,
     reset,
+    watch,
     setError,
     formState: { errors, isSubmitting },
   } = useForm({ defaultValues: EMPTY_VALUES })
+
+  const selectedRole = watch('role')
 
   useEffect(() => {
     if (!open) return
@@ -35,6 +39,7 @@ export function UserFormModal({ open, onClose, initialUser, centres, onSaved }) 
             name: initialUser.name || '',
             email: initialUser.email || '',
             phone: initialUser.phone || '',
+            role: initialUser.role || 'OPERATOR',
             temporary_password: '',
             centre_id: initialUser.centre_id ? String(initialUser.centre_id) : '',
           }
@@ -57,10 +62,12 @@ export function UserFormModal({ open, onClose, initialUser, centres, onSaved }) 
           name: values.name.trim(),
           email: values.email.trim(),
           phone: values.phone.trim() || null,
+          role: values.role || 'OPERATOR',
           temporary_password: values.temporary_password,
-          centre_id: values.centre_id ? Number(values.centre_id) : null,
+          centre_id:
+            values.role === 'OPERATOR' && values.centre_id ? Number(values.centre_id) : null,
         })
-        toast.success('Operator account created. They must change their password on first sign in.')
+        toast.success('User account created. They must change their password on first sign in.')
       }
       onSaved()
       onClose()
@@ -75,11 +82,11 @@ export function UserFormModal({ open, onClose, initialUser, centres, onSaved }) 
     <Modal
       open={open}
       onClose={onClose}
-      title={isEdit ? `Edit User — ${initialUser.name}` : 'Create Operator Account'}
+      title={isEdit ? `Edit User — ${initialUser.name}` : 'Create User Account'}
       description={
         isEdit
           ? 'Update account name, email, and contact number.'
-          : 'New operators receive a temporary password and must reset it on first login.'
+          : 'New accounts receive a temporary password and must reset it on first login.'
       }
       footer={
         <>
@@ -87,7 +94,7 @@ export function UserFormModal({ open, onClose, initialUser, centres, onSaved }) 
             Cancel
           </Button>
           <Button type="submit" form="user-form" loading={isSubmitting}>
-            {isEdit ? 'Save Changes' : 'Create Operator'}
+            {isEdit ? 'Save Changes' : 'Create User'}
           </Button>
         </>
       }
@@ -123,6 +130,13 @@ export function UserFormModal({ open, onClose, initialUser, centres, onSaved }) 
 
         {!isEdit && (
           <>
+            <FormField label="Account Role" htmlFor="u-role" required>
+              <Select id="u-role" {...register('role')}>
+                <option value="OPERATOR">Collection Centre Operator</option>
+                <option value="PROCUREMENT_MANAGER">Procurement / Operations Manager</option>
+              </Select>
+            </FormField>
+
             <FormField
               label="Temporary Password"
               htmlFor="u-pwd"
@@ -141,16 +155,18 @@ export function UserFormModal({ open, onClose, initialUser, centres, onSaved }) 
               />
             </FormField>
 
-            <FormField label="Assign Collection Centre" htmlFor="u-centre">
-              <Select id="u-centre" {...register('centre_id')}>
-                <option value="">Unassigned</option>
-                {centres.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.centre_code} — {c.name}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
+            {selectedRole === 'OPERATOR' && (
+              <FormField label="Assign Collection Centre" htmlFor="u-centre">
+                <Select id="u-centre" {...register('centre_id')}>
+                  <option value="">Unassigned</option>
+                  {centres.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.centre_code} — {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            )}
           </>
         )}
       </form>

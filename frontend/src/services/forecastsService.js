@@ -36,4 +36,14 @@ export const forecastsService = {
     const { data } = await api.get('/forecasts/evaluations', { params: cleanParams(params) })
     return data
   },
+
+  async getHierarchy(params = {}) {
+    const { data } = await api.get('/forecasts/hierarchy', { params: cleanParams(params) })
+    return data
+  },
+
+  async simulateMonsoon(payload) {
+    const { data } = await api.post('/forecasts/simulate-monsoon', payload)
+    return data
+  },
 }

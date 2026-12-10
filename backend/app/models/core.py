@@ -83,7 +83,80 @@ class OrganizationSettings(TimestampMixin, Base):
     operator_backdate_days: Mapped[int] = mapped_column(Integer, nullable=False, server_default="7")
     missing_lookback_days: Mapped[int] = mapped_column(Integer, nullable=False, server_default="2")
 
+    # Agritech seasonal, tanker, surplus & shortfall planning defaults (configurable per union)
+    standard_tanker_capacity_l: Mapped[float] = mapped_column(Litres, nullable=False, server_default="10000")
+    default_daily_commitment_l: Mapped[float] = mapped_column(Litres, nullable=False, server_default="0")
+    excess_powder_stock_tonnes: Mapped[float] = mapped_column(
+        Numeric(10, 2, asdecimal=False), nullable=False, server_default="500"
+    )
+    monsoon_rainfall_spike_mm: Mapped[float] = mapped_column(
+        Numeric(8, 2, asdecimal=False), nullable=False, server_default="45"
+    )
+    surplus_alert_threshold_l: Mapped[float] = mapped_column(Litres, nullable=False, server_default="500")
+
     organization: Mapped[Organization] = relationship(back_populates="settings")
+
+
+class ProcessingPlant(TimestampMixin, Base):
+    """Dairy processing plant associated with centres, societies and product conversion."""
+
+    __tablename__ = "processing_plants"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "plant_code", name="uq_plant_org_code"),
+        CheckConstraint("daily_processing_capacity_l > 0", name="plant_processing_positive"),
+        CheckConstraint("raw_milk_storage_capacity_l >= 0", name="plant_storage_non_negative"),
+        CheckConstraint(
+            "powder_conversion_ratio_pct IS NULL OR (powder_conversion_ratio_pct > 0 AND powder_conversion_ratio_pct <= 50)",
+            name="powder_ratio_range",
+        ),
+        CheckConstraint(
+            "butter_conversion_ratio_pct IS NULL OR (butter_conversion_ratio_pct > 0 AND butter_conversion_ratio_pct <= 50)",
+            name="butter_ratio_range",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    plant_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    location: Mapped[str | None] = mapped_column(String(200))
+    district: Mapped[str | None] = mapped_column(String(120))
+    daily_processing_capacity_l: Mapped[float] = mapped_column(Litres, nullable=False)
+    raw_milk_storage_capacity_l: Mapped[float] = mapped_column(Litres, nullable=False, server_default="0")
+    powder_conversion_ratio_pct: Mapped[float | None] = mapped_column(Numeric(6, 3, asdecimal=False))
+    butter_conversion_ratio_pct: Mapped[float | None] = mapped_column(Numeric(6, 3, asdecimal=False))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+
+
+class VillageSociety(TimestampMixin, Base):
+    """Village Dairy Cooperative Society grouping one or more collection centres."""
+
+    __tablename__ = "village_societies"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "society_code", name="uq_society_org_code"),
+        CheckConstraint("active_farmer_count IS NULL OR active_farmer_count >= 0", name="society_farmers_non_neg"),
+        CheckConstraint("daily_collection_limit_l IS NULL OR daily_collection_limit_l > 0", name="society_limit_positive"),
+        Index("ix_societies_org_active", "organization_id", "is_active"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    society_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    village: Mapped[str | None] = mapped_column(String(160))
+    taluk: Mapped[str | None] = mapped_column(String(120))
+    district: Mapped[str | None] = mapped_column(String(120))
+    state: Mapped[str | None] = mapped_column(String(120))
+    active_farmer_count: Mapped[int | None] = mapped_column(Integer)
+    daily_collection_limit_l: Mapped[float | None] = mapped_column(Litres)
+    route_name: Mapped[str | None] = mapped_column(String(120))
+    processing_plant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("processing_plants.id", ondelete="SET NULL"), index=True
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+
+    processing_plant: Mapped[ProcessingPlant | None] = relationship()
+    centres: Mapped[list["CollectionCentre"]] = relationship(back_populates="society")
 
 
 class CollectionCentre(TimestampMixin, Base):
@@ -91,6 +164,7 @@ class CollectionCentre(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "centre_code", name="uq_centre_org_code"),
         CheckConstraint("installed_capacity_l > 0", name="installed_capacity_positive"),
+        CheckConstraint("daily_collection_limit_l IS NULL OR daily_collection_limit_l > 0", name="centre_limit_positive"),
         CheckConstraint("latitude IS NULL OR (latitude >= -90 AND latitude <= 90)", name="latitude_range"),
         CheckConstraint("longitude IS NULL OR (longitude >= -180 AND longitude <= 180)", name="longitude_range"),
         Index("ix_centres_org_active", "organization_id", "is_active"),
@@ -98,16 +172,24 @@ class CollectionCentre(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    society_id: Mapped[int | None] = mapped_column(ForeignKey("village_societies.id", ondelete="SET NULL"), index=True)
+    processing_plant_id: Mapped[int | None] = mapped_column(
+        ForeignKey("processing_plants.id", ondelete="SET NULL"), index=True
+    )
     centre_code: Mapped[str] = mapped_column(String(40), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     location: Mapped[str | None] = mapped_column(String(200))
     district: Mapped[str | None] = mapped_column(String(120))
     state: Mapped[str | None] = mapped_column(String(120))
+    route_name: Mapped[str | None] = mapped_column(String(120))
     installed_capacity_l: Mapped[float] = mapped_column(Litres, nullable=False)
+    daily_collection_limit_l: Mapped[float | None] = mapped_column(Litres)
     latitude: Mapped[float | None] = mapped_column(Numeric(9, 6, asdecimal=False))
     longitude: Mapped[float | None] = mapped_column(Numeric(9, 6, asdecimal=False))
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
 
+    society: Mapped[VillageSociety | None] = relationship(back_populates="centres")
+    processing_plant: Mapped[ProcessingPlant | None] = relationship()
     operators: Mapped[list["User"]] = relationship(back_populates="centre")
 
 

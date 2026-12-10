@@ -90,9 +90,9 @@ def test_collection_anomaly_detection_and_all_reports(client, db, seeded_org):
     assert len(alerts) == 1
     assert "not a confirmed incident" in alerts[0]["message"].lower()
 
-    # All 8 catalog reports & CSV exports respond 200 for ADMIN
+    # All 13 catalog reports & CSV exports respond 200 for ADMIN
     catalog = client.get("/api/v1/reports", headers=adm).json()
-    assert len(catalog) == 8
+    assert len(catalog) == 13
     for item in catalog:
         r = client.get(f"/api/v1/reports/{item['type']}", headers=adm)
         assert r.status_code == 200, item["type"]

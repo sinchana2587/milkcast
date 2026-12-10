@@ -33,6 +33,7 @@ vi.mock('../../services/dashboardService', () => ({
     getForecastOutlook: vi.fn().mockResolvedValue({ series: [] }),
     getForecastPerformance: vi.fn().mockResolvedValue({ series: [], metrics: {} }),
     getCentreComparison: vi.fn().mockResolvedValue({ items: [] }),
+    getSocietyContributions: vi.fn().mockResolvedValue({ items: [] }),
   },
 }))
 
@@ -106,6 +107,26 @@ describe('Role-based route protection and sidebar separation', () => {
     renderWithAuth({ ...operatorUser, must_change_password: true }, '/centre')
     expect(await screen.findByRole('heading', { name: /change password/i })).toBeInTheDocument()
     expect(screen.getByText(/must change your temporary password/i)).toBeInTheDocument()
+  })
+
+  it('allows PROCUREMENT_MANAGER on /manager while hiding admin-only links', async () => {
+    const managerUser = {
+      id: 3,
+      name: 'Priya Manager',
+      email: 'mgr@dairy.coop',
+      role: 'PROCUREMENT_MANAGER',
+      must_change_password: false,
+      organization: { id: 1, name: 'Anand Dairy Coop', code: 'ADC', is_demo: false },
+      centre: null,
+    }
+    renderWithAuth(managerUser, '/manager')
+
+    expect(await screen.findByText(/anand dairy coop/i)).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: /main navigation/i })
+    expect(within(nav).getByRole('link', { name: /surplus & shortfall/i })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: /transportation/i })).toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: /user management/i })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: /settings/i })).not.toBeInTheDocument()
   })
 
   it('renders 404 page for unknown routes', async () => {

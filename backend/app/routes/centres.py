@@ -10,9 +10,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.capacity.service import evaluate_centre_capacity
-from app.core.errors import conflict, validation_error
+from app.core.errors import conflict, not_found, validation_error
 from app.database.session import get_db
-from app.models import CollectionCentre, Forecast, MilkCollection, Role, User
+from app.models import CollectionCentre, Forecast, MilkCollection, ProcessingPlant, Role, User, VillageSociety
 from app.schemas.common import Page
 from app.schemas.domain import (
     CentreCreate,
@@ -45,7 +45,11 @@ def list_centres(
 ):
     stmt = (
         select(CollectionCentre)
-        .options(joinedload(CollectionCentre.operators))
+        .options(
+            joinedload(CollectionCentre.operators),
+            joinedload(CollectionCentre.society),
+            joinedload(CollectionCentre.processing_plant),
+        )
         .where(CollectionCentre.organization_id == user.organization_id)
     )
     if user.role == Role.OPERATOR.value:
@@ -105,14 +109,27 @@ def create_centre(
     if existing:
         raise conflict(f"A collection centre with code '{body.centre_code}' already exists in your organization.")
 
+    if body.society_id is not None:
+        soc = db.get(VillageSociety, body.society_id)
+        if not soc or soc.organization_id != admin.organization_id:
+            raise not_found("Village society")
+    if body.processing_plant_id is not None:
+        plant = db.get(ProcessingPlant, body.processing_plant_id)
+        if not plant or plant.organization_id != admin.organization_id:
+            raise not_found("Processing plant")
+
     centre = CollectionCentre(
         organization_id=admin.organization_id,
+        society_id=body.society_id,
+        processing_plant_id=body.processing_plant_id,
         centre_code=body.centre_code,
         name=body.name,
         location=body.location,
         district=body.district,
         state=body.state,
+        route_name=body.route_name,
         installed_capacity_l=body.installed_capacity_l,
+        daily_collection_limit_l=body.daily_collection_limit_l,
         latitude=body.latitude,
         longitude=body.longitude,
         is_active=body.is_active,
@@ -142,6 +159,8 @@ def get_centre(
 ):
     centre = get_authorized_centre(db, user, centre_id)
     _ = centre.operators
+    _ = centre.society
+    _ = centre.processing_plant
     return serialize_centre(centre)
 
 
@@ -165,12 +184,25 @@ def update_centre(
         if dup:
             raise conflict(f"A collection centre with code '{body.centre_code}' already exists.")
 
+    if body.society_id is not None:
+        soc = db.get(VillageSociety, body.society_id)
+        if not soc or soc.organization_id != admin.organization_id:
+            raise not_found("Village society")
+    if body.processing_plant_id is not None:
+        plant = db.get(ProcessingPlant, body.processing_plant_id)
+        if not plant or plant.organization_id != admin.organization_id:
+            raise not_found("Processing plant")
+
+    centre.society_id = body.society_id
+    centre.processing_plant_id = body.processing_plant_id
     centre.centre_code = body.centre_code
     centre.name = body.name
     centre.location = body.location
     centre.district = body.district
     centre.state = body.state
+    centre.route_name = body.route_name
     centre.installed_capacity_l = body.installed_capacity_l
+    centre.daily_collection_limit_l = body.daily_collection_limit_l
     centre.latitude = body.latitude
     centre.longitude = body.longitude
 

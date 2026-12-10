@@ -13,6 +13,7 @@ import {
   Table,
 } from '../../components/ui'
 import { useSettings } from '../../context/SettingsContext'
+import { useAuth } from '../../context/AuthContext'
 import { useCentresList } from '../../hooks/useCentresList'
 import { forecastsService } from '../../services/forecastsService'
 import { extractApiError } from '../../utils/errors'
@@ -23,8 +24,15 @@ import { ForecastDetailDrawer } from './ForecastDetailDrawer'
 import { GenerateForecastModal } from './GenerateForecastModal'
 
 export function ForecastingPage() {
+  const { user } = useAuth()
+  const basePath = user?.role === 'ADMIN' ? '/admin' : '/manager'
   const { settings, fmtDate, fmtLitres } = useSettings()
   const [activeTab, setActiveTab] = useState('schedule')
+
+  const [hierarchyDays, setHierarchyDays] = useState(7)
+  const [hierarchyData, setHierarchyData] = useState(null)
+  const [loadingHierarchy, setLoadingHierarchy] = useState(false)
+  const [hierarchyError, setHierarchyError] = useState(null)
 
   const centres = useCentresList()
   const [centreId, setCentreId] = useState('')
@@ -91,6 +99,19 @@ export function ForecastingPage() {
     }
   }, [perfDays, centreId])
 
+  const fetchHierarchy = useCallback(async () => {
+    setLoadingHierarchy(true)
+    setHierarchyError(null)
+    try {
+      const res = await forecastsService.getHierarchy({ days: hierarchyDays })
+      setHierarchyData(res)
+    } catch (err) {
+      setHierarchyError(extractApiError(err))
+    } finally {
+      setLoadingHierarchy(false)
+    }
+  }, [hierarchyDays])
+
   useEffect(() => {
     fetchForecasts()
   }, [fetchForecasts])
@@ -98,15 +119,17 @@ export function ForecastingPage() {
   useEffect(() => {
     if (activeTab === 'accuracy') {
       fetchPerformance()
+    } else if (activeTab === 'hierarchy') {
+      fetchHierarchy()
     }
-  }, [activeTab, fetchPerformance])
+  }, [activeTab, fetchPerformance, fetchHierarchy])
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Milk Arrival Forecasting"
         subtitle="Generate short-horizon predictions, inspect model drivers, and evaluate forecast accuracy."
-        breadcrumbs={[{ label: 'Dashboard', to: '/admin' }, { label: 'Forecasting' }]}
+        breadcrumbs={[{ label: 'Dashboard', to: basePath }, { label: 'Forecasting' }]}
         actions={
           <>
             <Button variant="outline" size="sm" onClick={() => setEvalOpen(true)}>
@@ -143,6 +166,7 @@ export function ForecastingPage() {
         <div className="flex gap-6">
           {[
             { id: 'schedule', label: 'Forecast Schedule' },
+            { id: 'hierarchy', label: 'Union & Society Rollup' },
             { id: 'accuracy', label: 'Accuracy & Model Evaluation' },
           ].map((tab) => (
             <button
@@ -322,6 +346,95 @@ export function ForecastingPage() {
             </>
           )}
         </Card>
+      ) : activeTab === 'hierarchy' ? (
+        <div className="space-y-6">
+          <Card>
+            <CardBody className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">Union-Wide & Village Society Rollup</h3>
+                <p className="text-xs text-slate-500">
+                  Persisted daily & shift-level predictions aggregated across all active societies and centres.
+                </p>
+              </div>
+              <Select
+                aria-label="Rollup horizon"
+                value={hierarchyDays}
+                onChange={(e) => setHierarchyDays(Number(e.target.value))}
+                className="w-40"
+              >
+                <option value={7}>Next 7 days</option>
+                <option value={14}>Next 14 days</option>
+                <option value={30}>Next 30 days</option>
+              </Select>
+            </CardBody>
+            {hierarchyError ? (
+              <div className="p-5">
+                <ErrorState error={hierarchyError} onRetry={fetchHierarchy} />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-6 border-t border-slate-100 p-5 lg:grid-cols-2">
+                <div>
+                  <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Union Daily Expected Arrivals
+                  </h4>
+                  <Table
+                    loading={loadingHierarchy}
+                    rows={hierarchyData?.union_daily || []}
+                    emptyMessage="No union daily forecasts found for this horizon. Generate forecasts first."
+                    columns={[
+                      { key: 'date', label: 'Date', render: (r) => fmtDate(r.date) },
+                      { key: 'morning_l', label: 'Morning', align: 'right', render: (r) => fmtLitres(r.morning_l) },
+                      { key: 'evening_l', label: 'Evening', align: 'right', render: (r) => fmtLitres(r.evening_l) },
+                      {
+                        key: 'predicted_l',
+                        label: 'Total Expected',
+                        align: 'right',
+                        render: (r) => <span className="font-semibold text-slate-900">{fmtLitres(r.predicted_l)}</span>,
+                      },
+                    ]}
+                  />
+                </div>
+                <div>
+                  <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Village Society Totals ({hierarchyDays}-Day Horizon)
+                  </h4>
+                  <Table
+                    loading={loadingHierarchy}
+                    rows={hierarchyData?.by_society || []}
+                    emptyMessage="No society rollups found for this horizon."
+                    columns={[
+                      {
+                        key: 'society_name',
+                        label: 'Village Society',
+                        render: (r) => (
+                          <div>
+                            <p className="font-medium text-slate-900">{r.society_name}</p>
+                            <p className="font-mono text-[11px] text-slate-500">{r.society_code}</p>
+                          </div>
+                        ),
+                      },
+                      { key: 'centre_count', label: 'Centres', align: 'right' },
+                      {
+                        key: 'avg_daily_predicted_l',
+                        label: 'Avg/Day',
+                        align: 'right',
+                        render: (r) => fmtLitres(r.avg_daily_predicted_l),
+                      },
+                      {
+                        key: 'total_horizon_predicted_l',
+                        label: 'Horizon Total',
+                        align: 'right',
+                        render: (r) => (
+                          <span className="font-semibold text-slate-900">{fmtLitres(r.total_horizon_predicted_l)}</span>
+                        ),
+                      },
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+          </Card>
+        </div>
       ) : (
         <ForecastAccuracyTab
           centres={centres}

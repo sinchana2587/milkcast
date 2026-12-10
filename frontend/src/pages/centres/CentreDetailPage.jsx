@@ -17,6 +17,7 @@ import {
   RiskBadge,
   Table,
 } from '../../components/ui'
+import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
 import { capacityService } from '../../services/capacityService'
 import { centresService } from '../../services/centresService'
@@ -25,7 +26,9 @@ import { formatPercent, formatShift } from '../../utils/formatters'
 
 export function CentreDetailPage() {
   const { id } = useParams()
+  const { user } = useAuth()
   const { fmtDate, fmtDateTime, fmtLitres } = useSettings()
+  const basePath = user?.role === 'ADMIN' ? '/admin' : '/manager'
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -72,13 +75,13 @@ export function CentreDetailPage() {
         title={`${centre.name} (${centre.centre_code})`}
         subtitle={[centre.location, centre.district, centre.state].filter(Boolean).join(', ') || 'Location details not specified'}
         breadcrumbs={[
-          { label: 'Dashboard', to: '/admin' },
-          { label: 'Collection Centres', to: '/admin/centres' },
+          { label: 'Dashboard', to: basePath },
+          { label: 'Collection Centres', to: `${basePath}/centres` },
           { label: centre.centre_code },
         ]}
         actions={
           <>
-            <Link to="/admin/centres">
+            <Link to={`${basePath}/centres`}>
               <Button variant="outline" size="sm">
                 <ArrowLeft className="h-4 w-4" />
                 Back to Centres

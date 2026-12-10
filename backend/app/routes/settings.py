@@ -49,6 +49,11 @@ def _settings_out(org: Organization, s: OrganizationSettings) -> dict:
         "evening_cutoff_hour": int(s.evening_cutoff_hour),
         "operator_backdate_days": int(s.operator_backdate_days),
         "missing_lookback_days": int(s.missing_lookback_days),
+        "standard_tanker_capacity_l": float(s.standard_tanker_capacity_l),
+        "default_daily_commitment_l": float(s.default_daily_commitment_l),
+        "excess_powder_stock_tonnes": float(s.excess_powder_stock_tonnes),
+        "monsoon_rainfall_spike_mm": float(s.monsoon_rainfall_spike_mm),
+        "surplus_alert_threshold_l": float(s.surplus_alert_threshold_l),
         "today": local_today(s.timezone).isoformat(),
     }
 
@@ -107,6 +112,11 @@ def update_settings_endpoint(
     s.evening_cutoff_hour = body.evening_cutoff_hour
     s.operator_backdate_days = body.operator_backdate_days
     s.missing_lookback_days = body.missing_lookback_days
+    s.standard_tanker_capacity_l = body.standard_tanker_capacity_l
+    s.default_daily_commitment_l = body.default_daily_commitment_l
+    s.excess_powder_stock_tonnes = body.excess_powder_stock_tonnes
+    s.monsoon_rainfall_spike_mm = body.monsoon_rainfall_spike_mm
+    s.surplus_alert_threshold_l = body.surplus_alert_threshold_l
 
     record_audit(
         db,

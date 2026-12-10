@@ -90,6 +90,12 @@ def require_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
     return user
 
 
+def require_manager_or_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
+    if user.role not in (Role.ADMIN.value, Role.PROCUREMENT_MANAGER.value):
+        raise forbidden("Administrator or Procurement Manager access is required for this operation")
+    return user
+
+
 def verify_csrf(request: Request) -> None:
     """Double-submit cookie check for cookie-authenticated endpoints (refresh & logout)."""
     settings = get_settings()

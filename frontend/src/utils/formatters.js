@@ -120,6 +120,7 @@ const METHOD_LABELS = {
   COMPARABLE_DAY_AVG: 'Comparable Day Avg',
   ROLLING_AVG: 'Rolling Avg',
   WEEKDAY_ADJUSTED_ROLLING: 'Weekday-Adjusted Rolling',
+  SEASONAL_MULTI_FACTOR: 'Seasonal Multi-Factor',
   RANDOM_FOREST: 'Random Forest',
 }
 

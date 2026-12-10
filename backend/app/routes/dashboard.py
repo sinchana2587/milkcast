@@ -18,6 +18,7 @@ from app.services.dashboard import (
     get_dashboard_forecast_performance,
     get_dashboard_overview,
     get_forecast_outlook,
+    get_society_contributions,
 )
 from app.utils.common import local_today, resolve_range, utcnow
 
@@ -96,3 +97,16 @@ def forecast_outlook(
     centre_id: int | None = None,
 ):
     return get_forecast_outlook(db, user, days=days, centre_id=centre_id)
+
+
+@router.get("/society-contributions")
+def society_contributions(
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_current_user)],
+    start_date: date | None = None,
+    end_date: date | None = None,
+):
+    org_settings = get_org_settings(db, user.organization_id)
+    today = local_today(org_settings.timezone)
+    s_date, e_date = resolve_range(start_date, end_date, 30, today)
+    return get_society_contributions(db, user, start_date=s_date, end_date=e_date)

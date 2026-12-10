@@ -16,6 +16,7 @@ import {
   Table,
   useToast,
 } from '../../components/ui'
+import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
 import { useCentresList } from '../../hooks/useCentresList'
 import { reportsService } from '../../services/reportsService'
@@ -23,6 +24,8 @@ import { extractApiError } from '../../utils/errors'
 import { formatNumber } from '../../utils/formatters'
 
 export function ReportsPage() {
+  const { user } = useAuth()
+  const basePath = user?.role === 'ADMIN' ? '/admin' : '/manager'
   const { fmtDate, fmtDateTime } = useSettings()
   const toast = useToast()
 
@@ -122,7 +125,7 @@ export function ReportsPage() {
       <PageHeader
         title="Reports & Analytics"
         subtitle="Generate procurement, forecast error, and capacity utilization reports with CSV export."
-        breadcrumbs={[{ label: 'Dashboard', to: '/admin' }, { label: 'Reports & Analytics' }]}
+        breadcrumbs={[{ label: 'Dashboard', to: basePath }, { label: 'Reports & Analytics' }]}
         actions={
           <Button size="sm" onClick={handleExport} loading={exporting} disabled={!selectedType}>
             <Download className="h-4 w-4" />

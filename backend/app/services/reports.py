@@ -10,8 +10,22 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.capacity.service import evaluate_centre_capacity
 from app.core.errors import not_found, validation_error
-from app.models import CollectionCentre, Forecast, MilkCollection, Organization, OrganizationSettings, RiskLevel, User
+from app.models import (
+    CollectionCentre,
+    Forecast,
+    MilkCollection,
+    Organization,
+    OrganizationSettings,
+    RiskLevel,
+    User,
+    WeatherObservation,
+)
 from app.security.deps import get_authorized_centre, get_org_settings
+from app.services.planning import (
+    compute_processing_inventory_overview,
+    compute_surplus_and_shortfall,
+    compute_tanker_requirements,
+)
 from app.services.queries import fetch_actual_lookup, latest_forecasts_by_key
 from app.utils.common import local_today, resolve_range, utcnow
 
@@ -20,10 +34,15 @@ REPORT_CATALOG = [
     {"type": "weekly-procurement", "title": "Weekly Procurement Report", "description": "ISO weekly milk intake totals and daily averages."},
     {"type": "monthly-procurement", "title": "Monthly Procurement Report", "description": "Monthly procurement volume totals by centre and shift."},
     {"type": "centre-comparison", "title": "Centre Comparison Report", "description": "Side-by-side procurement totals, share of union intake and installed capacity."},
+    {"type": "society-collection", "title": "Society-Wise Collection Report", "description": "Village dairy society milk procurement, farmer coverage and plant routing."},
     {"type": "actual-vs-forecast", "title": "Actual vs Forecast Report", "description": "Persisted daily forecasts compared directly against actual recorded intake."},
     {"type": "forecast-error", "title": "Forecast Error Report", "description": "Centre-wise MAE, WAPE and bias percentage over matching forecast/actual pairs."},
+    {"type": "seasonal-trends", "title": "Seasonal & Weather Trend Report", "description": "Observed rainfall, temperature, monsoon phase and procurement co-movement."},
     {"type": "capacity-utilization", "title": "Capacity Utilization Report", "description": "Installed, occupied, unavailable and available capacity vs predicted arrival."},
     {"type": "at-risk-centres", "title": "At-Risk Centres Report", "description": "Centres classified WARNING, HIGH_RISK, OVER_CAPACITY or UNKNOWN capacity."},
+    {"type": "surplus-shortfall", "title": "Surplus & Shortfall Report", "description": "Union-wide expected surplus, shortfall against commitments, and conversion risks."},
+    {"type": "tanker-planning", "title": "Tanker Planning Report", "description": "Centre evacuation overflow, planned tanker dispatches and hired load estimates."},
+    {"type": "processing-inventory", "title": "Processing & Inventory Report", "description": "Plant throughput, pending raw milk, milk powder and butter stock."},
 ]
 
 
@@ -344,6 +363,205 @@ def _build_capacity_report(ctx: _ReportContext, *, raw_end_date: date | None, at
     return columns, rows, totals
 
 
+def _build_society_collection(ctx: _ReportContext) -> tuple[list[dict], list[dict], dict]:
+    columns = [
+        {"key": "society_code", "label": "Society Code", "unit": ""},
+        {"key": "society_name", "label": "Village Society", "unit": ""},
+        {"key": "morning_l", "label": "Morning", "unit": "L"},
+        {"key": "evening_l", "label": "Evening", "unit": "L"},
+        {"key": "total_l", "label": "Total Intake", "unit": "L"},
+        {"key": "active_farmers", "label": "Active Farmers", "unit": ""},
+    ]
+    acc: dict[str, dict] = {}
+    for rec in ctx.query_collections():
+        c = ctx.centre_map[rec.centre_id]
+        soc = c.society
+        key = f"soc:{soc.id}" if soc else "direct"
+        slot = acc.setdefault(
+            key,
+            {
+                "society_code": soc.society_code if soc else "DIRECT",
+                "society_name": soc.name if soc else "Direct Union Centres",
+                "morning_l": 0.0,
+                "evening_l": 0.0,
+                "total_l": 0.0,
+                "active_farmers": soc.active_farmer_count if soc else None,
+            },
+        )
+        qty = float(rec.quantity_l)
+        slot["morning_l" if rec.shift == "MORNING" else "evening_l"] += qty
+        slot["total_l"] += qty
+
+    rows = [
+        {
+            "society_code": v["society_code"],
+            "society_name": v["society_name"],
+            "morning_l": round(v["morning_l"], 2),
+            "evening_l": round(v["evening_l"], 2),
+            "total_l": round(v["total_l"], 2),
+            "active_farmers": v["active_farmers"] if v["active_farmers"] is not None else "",
+        }
+        for v in sorted(acc.values(), key=lambda x: x["total_l"], reverse=True)
+    ]
+    totals = {
+        "society_code": "TOTAL",
+        "society_name": "",
+        "morning_l": round(sum(r["morning_l"] for r in rows), 2),
+        "evening_l": round(sum(r["evening_l"] for r in rows), 2),
+        "total_l": round(sum(r["total_l"] for r in rows), 2),
+        "active_farmers": "",
+    }
+    return columns, rows, totals
+
+
+def _build_seasonal_trends(ctx: _ReportContext) -> tuple[list[dict], list[dict], dict]:
+    columns = [
+        {"key": "date", "label": "Date", "unit": ""},
+        {"key": "total_l", "label": "Procurement", "unit": "L"},
+        {"key": "rainfall_mm", "label": "Rainfall", "unit": "mm"},
+        {"key": "temp_avg_c", "label": "Avg Temp", "unit": "C"},
+        {"key": "monsoon_status", "label": "Monsoon Status", "unit": ""},
+    ]
+    by_day: dict[date, float] = {}
+    for rec in ctx.query_collections():
+        by_day[rec.collection_date] = round(by_day.get(rec.collection_date, 0.0) + float(rec.quantity_l), 2)
+
+    org_id = ctx.centres[0].organization_id if ctx.centres else None
+    w_rows = (
+        list(
+            ctx.db.scalars(
+                select(WeatherObservation).where(
+                    WeatherObservation.organization_id == org_id,
+                    WeatherObservation.record_kind == "OBSERVED",
+                    WeatherObservation.obs_date >= ctx.start_date,
+                    WeatherObservation.obs_date <= ctx.end_date,
+                )
+            ).all()
+        )
+        if org_id is not None
+        else []
+    )
+    w_by_day = {w.obs_date: w for w in w_rows}
+    all_dates = sorted(set(by_day) | set(w_by_day))
+    rows = []
+    for d in all_dates:
+        w = w_by_day.get(d)
+        rows.append(
+            {
+                "date": d.isoformat(),
+                "total_l": by_day.get(d),
+                "rainfall_mm": w.rainfall_mm if w else None,
+                "temp_avg_c": w.temp_avg_c if w else None,
+                "monsoon_status": (w.monsoon_status or "") if w else "",
+            }
+        )
+    totals = {
+        "date": "TOTAL",
+        "total_l": round(sum(r["total_l"] or 0.0 for r in rows), 2),
+        "rainfall_mm": round(sum(r["rainfall_mm"] or 0.0 for r in rows), 2),
+        "temp_avg_c": "",
+        "monsoon_status": "",
+    }
+    return columns, rows, totals
+
+
+def _build_surplus_shortfall_report(ctx: _ReportContext, *, raw_end_date: date | None) -> tuple[list[dict], list[dict], dict]:
+    target_d = raw_end_date if raw_end_date and raw_end_date >= ctx.today else ctx.tomorrow
+    ctx.meta["target_date"] = target_d.isoformat()
+    org_id = ctx.centres[0].organization_id if ctx.centres else ctx.org_settings.organization_id
+    plan = compute_surplus_and_shortfall(
+        ctx.db,
+        organization_id=org_id,
+        target_date=target_d,
+        org_settings=ctx.org_settings,
+        centres=ctx.centres,
+    )
+    columns = [
+        {"key": "centre_code", "label": "Code", "unit": ""},
+        {"key": "centre_name", "label": "Centre Name", "unit": ""},
+        {"key": "predicted_milk_l", "label": "Predicted", "unit": "L"},
+        {"key": "available_capacity_l", "label": "Available Chilling", "unit": "L"},
+        {"key": "excess_l", "label": "Chilling Overflow", "unit": "L"},
+        {"key": "risk_level", "label": "Risk", "unit": ""},
+    ]
+    rows = [
+        {k: e[k] for k in ("centre_code", "centre_name", "predicted_milk_l", "available_capacity_l", "excess_l", "risk_level")}
+        for e in plan["centre_breakdown"]
+    ]
+    totals = {
+        "centre_code": "UNION",
+        "centre_name": f"Surplus {plan['potential_surplus_l']} L / Shortfall {plan['potential_shortfall_l']} L",
+        "predicted_milk_l": plan["predicted_procurement_l"],
+        "available_capacity_l": plan["available_chilling_capacity_l"],
+        "excess_l": plan["chilling_overflow_l"],
+        "risk_level": "POWDER_HIGH" if plan["powder_inventory_high"] else "",
+    }
+    return columns, rows, totals
+
+
+def _build_tanker_planning_report(ctx: _ReportContext, *, raw_end_date: date | None) -> tuple[list[dict], list[dict], dict]:
+    target_d = raw_end_date if raw_end_date and raw_end_date >= ctx.today else ctx.tomorrow
+    ctx.meta["target_date"] = target_d.isoformat()
+    org_id = ctx.centres[0].organization_id if ctx.centres else ctx.org_settings.organization_id
+    tp = compute_tanker_requirements(
+        ctx.db,
+        organization_id=org_id,
+        target_date=target_d,
+        org_settings=ctx.org_settings,
+        centres=ctx.centres,
+    )
+    columns = [
+        {"key": "centre_code", "label": "Code", "unit": ""},
+        {"key": "centre_name", "label": "Centre Name", "unit": ""},
+        {"key": "excess_requiring_evacuation_l", "label": "Overflow", "unit": "L"},
+        {"key": "planned_evacuation_l", "label": "Planned Dispatch", "unit": "L"},
+        {"key": "uncovered_excess_l", "label": "Uncovered", "unit": "L"},
+        {"key": "estimated_additional_loads", "label": "Est. Additional Loads", "unit": ""},
+    ]
+    rows = tp["centre_requirements"]
+    totals = {
+        "centre_code": "TOTAL",
+        "centre_name": f"Fleet avail: {tp['available_fleet_count']} tankers",
+        "excess_requiring_evacuation_l": tp["total_excess_requiring_evacuation_l"],
+        "planned_evacuation_l": tp["total_planned_evacuation_l"],
+        "uncovered_excess_l": tp["total_uncovered_excess_l"],
+        "estimated_additional_loads": tp["estimated_total_additional_loads"],
+    }
+    return columns, rows, totals
+
+
+def _build_processing_inventory_report(ctx: _ReportContext, *, raw_end_date: date | None) -> tuple[list[dict], list[dict], dict]:
+    target_d = raw_end_date if raw_end_date and raw_end_date >= ctx.today else ctx.tomorrow
+    org_id = ctx.centres[0].organization_id if ctx.centres else ctx.org_settings.organization_id
+    proc = compute_processing_inventory_overview(
+        ctx.db,
+        organization_id=org_id,
+        target_date=target_d,
+        org_settings=ctx.org_settings,
+    )
+    columns = [
+        {"key": "plant_code", "label": "Plant Code", "unit": ""},
+        {"key": "name", "label": "Processing Plant", "unit": ""},
+        {"key": "daily_processing_capacity_l", "label": "Daily Processing Cap.", "unit": "L"},
+        {"key": "raw_milk_pending_l", "label": "Pending Raw Milk", "unit": "L"},
+        {"key": "milk_powder_tonnes", "label": "Powder Stock", "unit": "t"},
+        {"key": "butter_tonnes", "label": "Butter Stock", "unit": "t"},
+    ]
+    rows = [
+        {k: p[k] for k in ("plant_code", "name", "daily_processing_capacity_l", "raw_milk_pending_l", "milk_powder_tonnes", "butter_tonnes")}
+        for p in proc["plants"]
+    ]
+    totals = {
+        "plant_code": "TOTAL",
+        "name": f"{proc['plant_count']} plants",
+        "daily_processing_capacity_l": proc["total_daily_processing_capacity_l"],
+        "raw_milk_pending_l": proc["total_pending_raw_milk_l"],
+        "milk_powder_tonnes": proc["total_milk_powder_tonnes"],
+        "butter_tonnes": proc["total_butter_tonnes"],
+    }
+    return columns, rows, totals
+
+
 def build_report(
     db: Session,
     *,
@@ -375,6 +593,7 @@ def build_report(
         else list(
             db.scalars(
                 select(CollectionCentre)
+                .options(joinedload(CollectionCentre.society))
                 .where(CollectionCentre.organization_id == admin.organization_id)
                 .order_by(CollectionCentre.name)
             ).all()
@@ -407,10 +626,15 @@ def build_report(
         "weekly-procurement": lambda: _build_period_procurement(ctx, is_week=True),
         "monthly-procurement": lambda: _build_period_procurement(ctx, is_week=False),
         "centre-comparison": lambda: _build_centre_comparison(ctx),
+        "society-collection": lambda: _build_society_collection(ctx),
         "actual-vs-forecast": lambda: _build_actual_vs_forecast(ctx),
         "forecast-error": lambda: _build_forecast_error(ctx),
+        "seasonal-trends": lambda: _build_seasonal_trends(ctx),
         "capacity-utilization": lambda: _build_capacity_report(ctx, raw_end_date=end_date, at_risk_only=False),
         "at-risk-centres": lambda: _build_capacity_report(ctx, raw_end_date=end_date, at_risk_only=True),
+        "surplus-shortfall": lambda: _build_surplus_shortfall_report(ctx, raw_end_date=end_date),
+        "tanker-planning": lambda: _build_tanker_planning_report(ctx, raw_end_date=end_date),
+        "processing-inventory": lambda: _build_processing_inventory_report(ctx, raw_end_date=end_date),
     }
     columns, rows, totals = builders[report_type]()
 

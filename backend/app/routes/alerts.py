@@ -14,7 +14,7 @@ from app.database.session import get_db
 from app.models import Alert, AlertSeverity, AlertStatus, CollectionCentre, Role, User
 from app.schemas.common import Page
 from app.schemas.domain import AlertEvaluateRequest, AlertOut, AlertUpdate
-from app.security.deps import allowed_centre_ids, get_authorized_centre, get_current_user, get_org_settings, require_admin
+from app.security.deps import allowed_centre_ids, get_authorized_centre, get_current_user, get_org_settings, require_manager_or_admin
 from app.services.audit import record_audit
 from app.services.queries import parse_utc_date_bounds
 from app.services.serializers import serialize_alert
@@ -145,7 +145,7 @@ def update_alert_status(
     body: AlertUpdate,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_admin)],
+    admin: Annotated[User, Depends(require_manager_or_admin)],
 ):
     a = db.scalar(
         select(Alert)
@@ -201,7 +201,7 @@ def evaluate_alerts(
     body: AlertEvaluateRequest,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_admin)],
+    admin: Annotated[User, Depends(require_manager_or_admin)],
 ):
     org_settings = get_org_settings(db, admin.organization_id)
     t_date = body.target_date or (local_today(org_settings.timezone) + timedelta(days=1))

@@ -15,12 +15,18 @@ import { CollectionEntryPage } from '../pages/collections/CollectionEntryPage'
 import { CollectionHistoryPage } from '../pages/collections/CollectionHistoryPage'
 import { AdminDashboard } from '../pages/dashboard/AdminDashboard'
 import { OperatorDashboard } from '../pages/dashboard/OperatorDashboard'
+import { EarlyMonsoonDemoPage } from '../pages/demo/EarlyMonsoonDemoPage'
+import { SeasonalIntelligencePage } from '../pages/environment/SeasonalIntelligencePage'
 import { ForecastingPage } from '../pages/forecasts/ForecastingPage'
 import { OperatorForecastPage } from '../pages/forecasts/OperatorForecastPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
+import { ProcessingInventoryPage } from '../pages/planning/ProcessingInventoryPage'
+import { SurplusShortfallPage } from '../pages/planning/SurplusShortfallPage'
+import { TankerPlanningPage } from '../pages/planning/TankerPlanningPage'
 import { ProfilePage } from '../pages/profile/ProfilePage'
 import { ReportsPage } from '../pages/reports/ReportsPage'
 import { SettingsPage } from '../pages/settings/SettingsPage'
+import { SocietiesPage } from '../pages/societies/SocietiesPage'
 import { UsersPage } from '../pages/users/UsersPage'
 import { ProtectedRoute } from './ProtectedRoute'
 import { RoleRoute } from './RoleRoute'
@@ -90,15 +96,41 @@ export function AppRoutes() {
             <Route path="/admin" element={<AdminDashboard />} />
             <Route path="/admin/centres" element={<CentresListPage />} />
             <Route path="/admin/centres/:id" element={<CentreDetailPage />} />
+            <Route path="/admin/societies" element={<SocietiesPage />} />
             <Route path="/admin/collections/new" element={<CollectionEntryPage />} />
             <Route path="/admin/collections" element={<CollectionHistoryPage />} />
             <Route path="/admin/forecasts" element={<ForecastingPage />} />
+            <Route path="/admin/seasonal" element={<SeasonalIntelligencePage />} />
             <Route path="/admin/capacity" element={<CapacityIntelligencePage />} />
+            <Route path="/admin/surplus-shortfall" element={<SurplusShortfallPage />} />
+            <Route path="/admin/tankers" element={<TankerPlanningPage />} />
+            <Route path="/admin/processing" element={<ProcessingInventoryPage />} />
+            <Route path="/admin/demo-scenario" element={<EarlyMonsoonDemoPage />} />
             <Route path="/admin/alerts" element={<AlertsPage />} />
             <Route path="/admin/reports" element={<ReportsPage />} />
             <Route path="/admin/users" element={<UsersPage />} />
             <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
             <Route path="/admin/settings" element={<SettingsPage />} />
+          </Route>
+        </Route>
+
+        {/* Procurement Manager Routes */}
+        <Route element={<RoleRoute allowedRoles={['PROCUREMENT_MANAGER']} />}>
+          <Route element={<AppLayout />}>
+            <Route path="/manager" element={<AdminDashboard />} />
+            <Route path="/manager/centres" element={<CentresListPage />} />
+            <Route path="/manager/centres/:id" element={<CentreDetailPage />} />
+            <Route path="/manager/societies" element={<SocietiesPage />} />
+            <Route path="/manager/collections" element={<CollectionHistoryPage />} />
+            <Route path="/manager/forecasts" element={<ForecastingPage />} />
+            <Route path="/manager/seasonal" element={<SeasonalIntelligencePage />} />
+            <Route path="/manager/capacity" element={<CapacityIntelligencePage />} />
+            <Route path="/manager/surplus-shortfall" element={<SurplusShortfallPage />} />
+            <Route path="/manager/tankers" element={<TankerPlanningPage />} />
+            <Route path="/manager/processing" element={<ProcessingInventoryPage />} />
+            <Route path="/manager/demo-scenario" element={<EarlyMonsoonDemoPage />} />
+            <Route path="/manager/alerts" element={<AlertsPage />} />
+            <Route path="/manager/reports" element={<ReportsPage />} />
           </Route>
         </Route>
 

@@ -111,6 +111,10 @@ export function CollectionEntryPage() {
       shift: values.shift,
       quantity_l: Number(values.quantity_l),
       farmer_count: values.farmer_count !== '' ? Number(values.farmer_count) : null,
+      contributing_farmer_count:
+        values.contributing_farmer_count !== '' ? Number(values.contributing_farmer_count) : null,
+      fat_pct: values.fat_pct !== '' ? Number(values.fat_pct) : null,
+      snf_pct: values.snf_pct !== '' ? Number(values.snf_pct) : null,
       notes: values.notes.trim() || null,
     }
 
@@ -126,6 +130,9 @@ export function CollectionEntryPage() {
         shift: values.shift === 'MORNING' ? 'EVENING' : 'MORNING',
         quantity_l: '',
         farmer_count: '',
+        contributing_farmer_count: '',
+        fat_pct: '',
+        snf_pct: '',
         notes: '',
       })
       loadContext()
@@ -309,6 +316,41 @@ export function CollectionEntryPage() {
                       validate: (v) =>
                         v === '' || (Number.isInteger(Number(v)) && Number(v) >= 0) || 'Must be a non-negative integer',
                     })}
+                  />
+                </FormField>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <FormField label="Contributing Farmers" htmlFor="col-contrib-farmers">
+                  <Input
+                    id="col-contrib-farmers"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="e.g. 72"
+                    {...register('contributing_farmer_count')}
+                  />
+                </FormField>
+                <FormField label="Fat % (optional)" htmlFor="col-fat">
+                  <Input
+                    id="col-fat"
+                    type="number"
+                    min="0"
+                    max="15"
+                    step="0.01"
+                    placeholder="e.g. 4.3"
+                    {...register('fat_pct')}
+                  />
+                </FormField>
+                <FormField label="SNF % (optional)" htmlFor="col-snf">
+                  <Input
+                    id="col-snf"
+                    type="number"
+                    min="0"
+                    max="15"
+                    step="0.01"
+                    placeholder="e.g. 8.5"
+                    {...register('snf_pct')}
                   />
                 </FormField>
               </div>

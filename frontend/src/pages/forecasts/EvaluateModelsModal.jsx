@@ -6,6 +6,7 @@ import { extractApiError } from '../../utils/errors'
 import { formatMethod } from '../../utils/formatters'
 
 const BACKTEST_METHODS = [
+  'SEASONAL_MULTI_FACTOR',
   'COMPARABLE_DAY_AVG',
   'ROLLING_AVG',
   'WEEKDAY_ADJUSTED_ROLLING',

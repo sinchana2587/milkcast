@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Download, PlusCircle, Search } from 'lucide-react'
+import { Download, PlusCircle, Search, Upload } from 'lucide-react'
 import {
   Badge,
   Button,
   Card,
   CardBody,
   ErrorState,
+  FormField,
   Input,
   KpiCard,
+  Modal,
   PageHeader,
   Pagination,
   Select,
   Table,
+  Textarea,
   useToast,
 } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext'
@@ -32,8 +35,11 @@ export function CollectionHistoryPage() {
   const [searchParams] = useSearchParams()
 
   const isAdmin = user?.role === 'ADMIN'
+  const isManagerOrAdmin = user?.role === 'ADMIN' || user?.role === 'PROCUREMENT_MANAGER'
+  const canEnter = isAdmin || user?.role === 'OPERATOR'
+  const basePath = isAdmin ? '/admin' : user?.role === 'PROCUREMENT_MANAGER' ? '/manager' : '/centre'
   const entryPath = isAdmin ? '/admin/collections/new' : '/centre/collect'
-  const centres = useCentresList({ enabled: isAdmin })
+  const centres = useCentresList({ enabled: isManagerOrAdmin })
 
   const [centreId, setCentreId] = useState('')
   const [shift, setShift] = useState('')
@@ -60,6 +66,27 @@ export function CollectionHistoryPage() {
   const [detail, setDetail] = useState(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [correctModalOpen, setCorrectModalOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [csvText, setCsvText] = useState(
+    'centre_code,collection_date,shift,quantity_l,farmer_count,fat_pct,snf_pct\n'
+  )
+  const [importing, setImporting] = useState(false)
+
+  const handleImportCsv = async () => {
+    setImporting(true)
+    try {
+      const res = await collectionsService.importCsv({ csv_text: csvText, skip_duplicates: true })
+      toast.success(
+        `Imported ${res.created_count} records${res.skipped_count ? `, skipped ${res.skipped_count} duplicates` : ''}.`
+      )
+      setImportOpen(false)
+      fetchCollections()
+    } catch (err) {
+      toast.error(extractApiError(err).message)
+    } finally {
+      setImporting(false)
+    }
+  }
 
   const fetchCollections = useCallback(async () => {
     setLoading(true)
@@ -150,7 +177,7 @@ export function CollectionHistoryPage() {
       sortKey: 'collection_date',
       render: (r) => <span className="font-medium text-slate-900">{fmtDate(r.collection_date)}</span>,
     },
-    ...(isAdmin
+    ...(isManagerOrAdmin
       ? [
           {
             key: 'centre_name',
@@ -216,21 +243,29 @@ export function CollectionHistoryPage() {
         title="Collection History"
         subtitle="Audit-trailed milk arrival records across shifts and centres."
         breadcrumbs={[
-          { label: isAdmin ? 'Dashboard' : 'My Dashboard', to: isAdmin ? '/admin' : '/centre' },
+          { label: isManagerOrAdmin ? 'Dashboard' : 'My Dashboard', to: basePath },
           { label: 'Collection History' },
         ]}
         actions={
           <>
+            {isManagerOrAdmin && (
+              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+                <Upload className="h-4 w-4" />
+                Import CSV
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={handleExport} loading={exporting}>
               <Download className="h-4 w-4" />
               Export CSV
             </Button>
-            <Link to={entryPath}>
-              <Button size="sm">
-                <PlusCircle className="h-4 w-4" />
-                Record Collection
-              </Button>
-            </Link>
+            {canEnter && (
+              <Link to={entryPath}>
+                <Button size="sm">
+                  <PlusCircle className="h-4 w-4" />
+                  Record Collection
+                </Button>
+              </Link>
+            )}
           </>
         }
       />
@@ -278,7 +313,7 @@ export function CollectionHistoryPage() {
               />
             </div>
 
-            {isAdmin && (
+            {isManagerOrAdmin && (
               <Select
                 aria-label="Filter by centre"
                 value={centreId}
@@ -384,6 +419,36 @@ export function CollectionHistoryPage() {
             fetchCollections()
           }}
         />
+      )}
+
+      {isManagerOrAdmin && (
+        <Modal
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          title="Import Milk Collections CSV"
+          description="Bulk upload collection records using centre_code, collection_date (YYYY-MM-DD), shift (MORNING/EVENING), quantity_l, and optional farmer_count, fat_pct, snf_pct."
+          size="lg"
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setImportOpen(false)} disabled={importing}>
+                Cancel
+              </Button>
+              <Button onClick={handleImportCsv} loading={importing}>
+                Import Records
+              </Button>
+            </>
+          }
+        >
+          <FormField label="CSV Content" htmlFor="csv-import-box">
+            <Textarea
+              id="csv-import-box"
+              rows={8}
+              className="font-mono text-xs"
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+            />
+          </FormField>
+        </Modal>
       )}
     </div>
   )

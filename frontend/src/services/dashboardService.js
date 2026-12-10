@@ -36,4 +36,9 @@ export const dashboardService = {
     const { data } = await api.get('/dashboard/forecast-outlook', { params: cleanParams(params) })
     return data
   },
+
+  async getSocietyContributions(params = {}) {
+    const { data } = await api.get('/dashboard/society-contributions', { params: cleanParams(params) })
+    return data
+  },
 }

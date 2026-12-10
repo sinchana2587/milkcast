@@ -28,7 +28,7 @@ Request/response models live in `backend/app/schemas/*.py`.
 * `POST /auth/refresh` (no body). Requires header `X-CSRF-Token: <value of mc_csrf cookie>`. Rotates the refresh
   cookie, returns `TokenResponse`. Reuse of an already-rotated refresh token revokes the whole session.
 * `POST /auth/logout` (requires `X-CSRF-Token`) → 204. Revokes session, clears cookies.
-* `GET /auth/me` → `UserMe {id, name, email, phone, role: "ADMIN"|"OPERATOR", organization{id,name,code,is_demo}, centre{id,name,centre_code,is_active}|null, must_change_password, last_login_at}`.
+* `GET /auth/me` → `UserMe {id, name, email, phone, role: "ADMIN"|"PROCUREMENT_MANAGER"|"OPERATOR", organization{id,name,code,is_demo}, centre{id,name,centre_code,is_active}|null, must_change_password, last_login_at}`.
 * `PUT /auth/me` `{name, phone}` → `UserMe`.
 * `POST /auth/change-password` `{current_password, new_password}` → `{message}`; revokes other sessions; returns a fresh `TokenResponse` in field-compatible form.
 * `POST /auth/forgot-password` `{email}` → always `{message}` (no account enumeration). In development without SMTP the
@@ -38,9 +38,17 @@ Request/response models live in `backend/app/schemas/*.py`.
 
 Password policy: ≥10 chars, at least one letter and one digit.
 
+## Village Societies (`societies.py`)
+
+* `GET /societies?q=&is_active=&page=&page_size=` → `Page[SocietyOut]`.
+* `POST /societies` (ADMIN) `SocietyCreate` → `201 SocietyOut`.
+* `GET /societies/{id}` → `SocietyOut`.
+* `PUT /societies/{id}` (ADMIN) `SocietyUpdate` → `SocietyOut`.
+* `PATCH /societies/{id}/status` (ADMIN) `{is_active}` → `SocietyOut`.
+
 ## Centres
 
-* `GET /centres?q=&is_active=&district=&state=&page=&page_size=&sort_by=name|centre_code|installed_capacity_l|created_at|district&sort_dir=` → `Page[CentreOut]` (operators: only their centre).
+* `GET /centres?q=&is_active=&district=&state=&page=&page_size=&sort_by=name|centre_code|installed_capacity_l|created_at|district&sort_dir=` → `Page[CentreOut]` (operators: only their centre; includes optional `society_id`, `processing_plant_id`, `route_name`, `daily_collection_limit_l`).
 * `POST /centres` (ADMIN) `CentreCreate` → 201 `CentreOut`. Duplicate code → 409.
 * `GET /centres/{id}` → `CentreOut` (with `operators`).
 * `PUT /centres/{id}` (ADMIN) `CentreUpdate` → `CentreOut`.
@@ -52,9 +60,10 @@ Password policy: ≥10 chars, at least one letter and one digit.
 ## Collections
 
 * `GET /collections?centre_id=&shift=&start_date=&end_date=&q=&page=&page_size=&sort_by=collection_date|quantity_l|shift|centre_name|created_at&sort_dir=` → `Page[CollectionOut]`.
-* `POST /collections` `CollectionCreate {centre_id?, collection_date, shift, quantity_l, farmer_count?, notes?}` → 201 `CollectionOut`.
+* `POST /collections` `CollectionCreate {centre_id?, collection_date, shift, quantity_l, farmer_count?, contributing_farmer_count?, fat_pct?, snf_pct?, notes?}` → 201 `CollectionOut`.
   Operators: `centre_id` may be omitted (derived from assignment); a different centre → 403.
   Future date → 422; operator back-dating beyond setting → 422; inactive centre → 409; duplicate → 409 `DUPLICATE_COLLECTION` with `details.existing_id`.
+* `POST /collections/import` (ADMIN / PROCUREMENT_MANAGER) `CollectionImportRequest {csv_text, skip_duplicates}` → `{created_count, skipped_count, errors[]}`.
 * `GET /collections/{id}` → `CollectionDetail` (includes `corrections[]`).
 * `PUT /collections/{id}` (ADMIN) `CollectionCorrect {quantity_l, farmer_count?, notes?, reason}` → `CollectionDetail` (correction history + audit).
 * `GET /collections/summary?centre_id=&start_date=&end_date=&shift=` → `CollectionSummary {total_l, morning_l, evening_l, record_count, days_with_data, average_daily_l, max_daily_l, max_daily_date, daily:[{date, morning_l, evening_l, total_l, record_count}]}` (`morning_l`/`evening_l` null when not recorded — missing ≠ zero).
@@ -62,16 +71,32 @@ Password policy: ≥10 chars, at least one letter and one digit.
 
 ## Forecasts
 
-Methods: `COMPARABLE_DAY_AVG` (default), `ROLLING_AVG`, `WEEKDAY_ADJUSTED_ROLLING`. `RANDOM_FOREST` = evaluation only.
+Methods: `SEASONAL_MULTI_FACTOR`, `COMPARABLE_DAY_AVG` (default), `ROLLING_AVG`, `WEEKDAY_ADJUSTED_ROLLING`. `RANDOM_FOREST` = evaluation only.
 
-* `POST /forecasts/generate` (ADMIN) `{centre_ids?, start_date?, horizon_days (1-14, default 7), method?}` →
+* `POST /forecasts/generate` (ADMIN / PROCUREMENT_MANAGER) `{centre_ids?, start_date?, horizon_days (1-30, default 7), method?}` →
   201 `ForecastGenerateResponse {run_id, generated_at, method, start_date, horizon_days, forecasts: ForecastOut[], skipped:[{centre_id, centre_name, target_date, shift, reason}], alerts_created, alerts_updated}`.
-  Each forecast row has `shift` = `MORNING` | `EVENING` | `DAILY` (DAILY = morning + evening).
+  Each forecast row includes `shift` (`MORNING` | `EVENING` | `DAILY`), human-readable `explanation`, and `details.factors`.
 * `GET /forecasts?centre_id=&start_date=&end_date=&shift=&latest_only=true&page=&page_size=` → `Page[ForecastOut]` (with `actual_litres` when an actual exists).
-* `GET /forecasts/{id}` → `ForecastOut` (details include `observations: [{date, value, excluded, reason}]`, `method_explanation`, `warnings[]`).
-* `GET /forecasts/performance?days=30&centre_id=` → `{period_start, period_end, observation_count, mae, wape, bias_pct, mean_error, by_centre:[{centre_id, centre_name, observation_count, mae, wape, bias_pct}], series:[{date, actual_l, predicted_l}], latest_evaluations: EvaluationOut[], note}` (metrics null when there are no forecasts with actuals).
-* `POST /forecasts/evaluate` (ADMIN) `ForecastEvaluateRequest {start_date, end_date, centre_ids?, methods[]}` → `{results: EvaluationOut[], skipped:[{model_name, reason}]}`.
+* `GET /forecasts/hierarchy?days=7` → `{start_date, end_date, union_daily[], by_society[]}` (union & society rollups).
+* `POST /forecasts/simulate-monsoon` (ADMIN / PROCUREMENT_MANAGER) `MonsoonScenarioRequest {centre_id?, horizon_days, simulated_rainfall_spike_mm, simulated_fodder_status?, ...}` → baseline vs simulated surge series without altering persisted records.
+* `GET /forecasts/{id}` → `ForecastOut` (details include `observations[]`, `method_explanation`, `factors[]`, `warnings[]`).
+* `GET /forecasts/performance?days=30&centre_id=` → `{period_start, period_end, observation_count, mae, wape, bias_pct, mean_error, by_centre:[...], series:[...], latest_evaluations: EvaluationOut[], note}`.
+* `POST /forecasts/evaluate` (ADMIN / PROCUREMENT_MANAGER) `ForecastEvaluateRequest {start_date, end_date, centre_ids?, methods[]}` → `{results: EvaluationOut[], skipped:[{model_name, reason}]}`.
 * `GET /forecasts/evaluations?page=&page_size=` → `Page[EvaluationOut]`.
+
+## Seasonal & Environmental Intelligence (`environment.py`)
+
+* `GET /environment?days=30&centre_id=` → weather (`OBSERVED` vs `FORECAST`), monsoon summary, turning-point flag, THI heat stress & missing-data notes.
+* `POST /environment/weather/sync` (ADMIN / PROCUREMENT_MANAGER) → syncs Open-Meteo weather daily or reports `API_UNAVAILABLE` offline fallback.
+* `POST /environment/weather` / `POST /environment/observations` → log local weather, fodder (`ADEQUATE`/`LIMITED`/`SHORTAGE`), herd health & lactation summaries.
+* `GET /environment/reference-context` → strictly non-live illustrative KMF / MyMUL reference context.
+
+## Surplus, Shortfall, Tankers & Processing (`planning.py`)
+
+* `GET /planning/surplus?target_date=` / `GET /planning/shortfall?target_date=` → `{predicted_l, available_chilling_l, commitment_l, potential_surplus_l, potential_shortfall_l, estimated_additional_tankers, excess_powder_risk, recommendations[]}`.
+* `GET /planning/commitments`, `POST /planning/commitments` (ADMIN / PROCUREMENT_MANAGER).
+* `GET /transport/tankers`, `POST /transport/tankers` (ADMIN), `GET /transport/requirements?target_date=`, `POST /transport/assignments` (ADMIN / PROCUREMENT_MANAGER).
+* `GET /processing/plants`, `POST /processing/plants` (ADMIN), `GET /processing/overview`, `GET /inventory`, `POST /inventory` (ADMIN / PROCUREMENT_MANAGER).
 
 ## Capacity
 
@@ -91,27 +116,28 @@ Methods: `COMPARABLE_DAY_AVG` (default), `ROLLING_AVG`, `WEEKDAY_ADJUSTED_ROLLIN
 
 ## Alerts
 
-Types: `CAPACITY_WARNING`, `OVER_CAPACITY_RISK`, `UNUSUAL_INCREASE`, `UNUSUAL_DECREASE`, `UNUSUAL_TREND`, `MISSING_COLLECTION`, `HIGH_FORECAST_UNCERTAINTY`, `CAPACITY_DATA_UNAVAILABLE`.
+Types: `CAPACITY_WARNING`, `OVER_CAPACITY_RISK`, `POTENTIAL_SURPLUS`, `POTENTIAL_SHORTFALL`, `MONSOON_TRANSITION`, `FODDER_SHORTAGE`, `HERD_HEALTH_CONCERN`, `WEATHER_DATA_UNAVAILABLE`, `UNUSUAL_INCREASE`, `UNUSUAL_DECREASE`, `UNUSUAL_TREND`, `MISSING_COLLECTION`, `HIGH_FORECAST_UNCERTAINTY`, `CAPACITY_DATA_UNAVAILABLE`.
 Severities: `INFO`, `WARNING`, `HIGH`, `CRITICAL`. Statuses: `OPEN`, `ACKNOWLEDGED`, `RESOLVED`.
 
 * `GET /alerts?status=&severity=&type=&centre_id=&start_date=&end_date=&page=&page_size=&sort_by=created_at|severity&sort_dir=` → `Page[AlertOut]`.
 * `GET /alerts/summary` → `{open, acknowledged, resolved_last_7_days, by_severity:{...}, by_type:{...}}` (active only).
 * `GET /alerts/{id}` → `AlertOut`.
-* `PATCH /alerts/{id}` (ADMIN) `{status: "ACKNOWLEDGED"|"RESOLVED", note?}` → `AlertOut`. Invalid transitions → 409.
-* `POST /alerts/evaluate` (ADMIN) `{target_date?, centre_ids?}` → `{target_date, created, updated, alerts: AlertOut[]}`.
+* `PATCH /alerts/{id}` (ADMIN / PROCUREMENT_MANAGER) `{status: "ACKNOWLEDGED"|"RESOLVED", note?}` → `AlertOut`. Invalid transitions → 409.
+* `POST /alerts/evaluate` (ADMIN / PROCUREMENT_MANAGER) `{target_date?, centre_ids?}` → `{target_date, created, updated, alerts: AlertOut[]}`.
 
 ## Dashboard (operators receive data scoped to their centre)
 
-* `GET /dashboard/overview` → `{today, tomorrow, generated_at, kpis:{total_centres, active_centres, today_collection_l, today_morning_l, today_evening_l, today_records, expected_records_today, tomorrow_predicted_l, tomorrow_forecast_centres, total_installed_capacity_l, total_available_capacity_l, centres_missing_capacity, at_risk_centres, forecast_wape_pct, forecast_mae_l, forecast_observations, latest_forecast_generated_at}, highest_risk: CentreCapacity[], recent_alerts: AlertOut[], recent_collections: CollectionOut[], missing_entries:[{centre_id, centre_name, centre_code, date, shift}], open_alerts}`.
+* `GET /dashboard/overview` → `{today, tomorrow, generated_at, kpis:{..., yesterday_collection_l, week_avg_collection_l, month_avg_collection_l, active_societies, active_farmers_total, capacity_utilization_pct, potential_surplus_l, potential_shortfall_l, high_risk_alerts, monsoon_status, turning_point_detected}, highest_risk, recent_alerts, recent_collections, missing_entries, open_alerts}`.
+* `GET /dashboard/society-contributions?start_date=&end_date=` → `{start_date, end_date, items:[{society_id, society_code, society_name, total_l}]}`.
 * `GET /dashboard/centre-comparison?start_date=&end_date=` → `{start_date, end_date, items:[{centre_id, centre_name, centre_code, total_l, morning_l, evening_l, average_daily_l, days_with_data, installed_capacity_l}]}`.
 * `GET /dashboard/forecast-performance?days=14&centre_id=` → `{series:[{date, actual_l, predicted_l, lower_l, upper_l}], metrics:{observation_count, mae, wape, bias_pct}}`.
 * `GET /dashboard/collection-trends?start_date=&end_date=&centre_id=` → `{series:[{date, morning_l, evening_l, total_l}], rolling_7_day:[{date, value}]}`.
 * `GET /dashboard/capacity-risk?target_date=` → `{target_date, items: CentreCapacity[]}`.
 * `GET /dashboard/forecast-outlook?days=7&centre_id=` → `{series:[{date, predicted_l, morning_l, evening_l, lower_l, upper_l, centres_covered}], generated_at}`.
 
-## Reports (ADMIN)
+## Reports (ADMIN / PROCUREMENT_MANAGER)
 
-Types: `daily-procurement`, `weekly-procurement`, `monthly-procurement`, `centre-comparison`, `actual-vs-forecast`, `forecast-error`, `capacity-utilization`, `at-risk-centres`.
+Types (13): `daily-procurement`, `weekly-procurement`, `monthly-procurement`, `centre-comparison`, `society-collection`, `actual-vs-forecast`, `forecast-error`, `seasonal-trends`, `capacity-utilization`, `at-risk-centres`, `surplus-shortfall`, `tanker-planning`, `processing-inventory`.
 
 * `GET /reports` → `[{type, title, description}]`.
 * `GET /reports/{type}?start_date=&end_date=&centre_id=&shift=` → `{report_type, title, columns:[{key, label, unit}], rows:[{...}], totals:{...}|null, meta:{start_date, end_date, centre, shift, generated_at, organization}}`.
@@ -120,7 +146,7 @@ Types: `daily-procurement`, `weekly-procurement`, `monthly-procurement`, `centre
 ## Users (ADMIN)
 
 * `GET /users?q=&role=&is_active=&centre_id=&page=&page_size=&sort_by=name|email|created_at|last_login_at&sort_dir=` → `Page[UserOut]`.
-* `POST /users` `{name, email, phone?, temporary_password, centre_id?}` → 201 `UserOut` (operator; must change password at first login).
+* `POST /users` `{name, email, phone?, role?: "OPERATOR"|"PROCUREMENT_MANAGER", temporary_password, centre_id?}` → 201 `UserOut` (must change password at first login).
 * `GET /users/{id}` → `UserOut`. `PUT /users/{id}` `{name, email, phone}` → `UserOut`.
 * `PATCH /users/{id}/status` `{is_active}` → `UserOut` (revokes sessions on deactivation; cannot deactivate yourself).
 * `POST /users/{id}/assign-centre` `{centre_id|null}` → `UserOut`.

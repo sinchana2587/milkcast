@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models import User
-from app.security.deps import require_admin
+from app.security.deps import require_manager_or_admin
 from app.services.reports import REPORT_CATALOG, build_report
 from app.utils.csv_export import render_csv
 
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/reports", tags=["Reports & Analytics"])
 
 
 @router.get("")
-def list_reports(_: Annotated[User, Depends(require_admin)]):
+def list_reports(_: Annotated[User, Depends(require_manager_or_admin)]):
     return REPORT_CATALOG
 
 
@@ -25,7 +25,7 @@ def list_reports(_: Annotated[User, Depends(require_admin)]):
 def get_report(
     report_type: str,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_admin)],
+    admin: Annotated[User, Depends(require_manager_or_admin)],
     start_date: date | None = None,
     end_date: date | None = None,
     centre_id: int | None = None,
@@ -46,7 +46,7 @@ def get_report(
 def export_report_csv(
     report_type: str,
     db: Annotated[Session, Depends(get_db)],
-    admin: Annotated[User, Depends(require_admin)],
+    admin: Annotated[User, Depends(require_manager_or_admin)],
     start_date: date | None = None,
     end_date: date | None = None,
     centre_id: int | None = None,

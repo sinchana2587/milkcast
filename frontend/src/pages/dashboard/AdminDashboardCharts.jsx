@@ -27,7 +27,7 @@ import { formatPercent } from '../../utils/formatters'
 
 const TOOLTIP_STYLE = { borderRadius: '8px', borderColor: '#E2E8F0', fontSize: '12px' }
 
-export function AdminDashboardCharts({ trends, outlook, perf, comparison }) {
+export function AdminDashboardCharts({ trends, outlook, perf, comparison, societyContributions, basePath = '/admin' }) {
   const { fmtDate, fmtLitres } = useSettings()
 
   const trendChartData = useMemo(() => {
@@ -76,13 +76,22 @@ export function AdminDashboardCharts({ trends, outlook, perf, comparison }) {
     }))
   }, [comparison])
 
+  const societyData = useMemo(() => {
+    if (!societyContributions?.items) return []
+    return societyContributions.items.slice(0, 8).map((s) => ({
+      name: s.society_code || s.society_name,
+      fullName: s.society_name,
+      total_l: s.total_l ?? 0,
+    }))
+  }, [societyContributions])
+
   return (
     <>
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Card>
           <CardHeader
             action={
-              <Link to="/admin/collections" className="text-xs font-medium text-[#159B91] hover:underline">
+              <Link to={`${basePath}/collections`} className="text-xs font-medium text-[#159B91] hover:underline">
                 View History
               </Link>
             }
@@ -115,7 +124,7 @@ export function AdminDashboardCharts({ trends, outlook, perf, comparison }) {
         <Card>
           <CardHeader
             action={
-              <Link to="/admin/forecasts" className="text-xs font-medium text-[#159B91] hover:underline">
+              <Link to={`${basePath}/forecasts`} className="text-xs font-medium text-[#159B91] hover:underline">
                 Forecasting
               </Link>
             }
@@ -129,7 +138,7 @@ export function AdminDashboardCharts({ trends, outlook, perf, comparison }) {
                 title="No upcoming forecasts"
                 description="Generate a 7-day forecast run to inspect expected arrivals."
                 action={
-                  <Link to="/admin/forecasts">
+                  <Link to={`${basePath}/forecasts`}>
                     <Button size="sm">Generate Forecasts</Button>
                   </Link>
                 }
@@ -236,6 +245,34 @@ export function AdminDashboardCharts({ trends, outlook, perf, comparison }) {
           </CardBody>
         </Card>
       </div>
+
+      {societyData.length > 0 && (
+        <Card>
+          <CardHeader
+            action={
+              <Link to={`${basePath}/societies`} className="text-xs font-medium text-[#159B91] hover:underline">
+                Manage Societies
+              </Link>
+            }
+          >
+            <CardTitle>Village Society Procurement Contribution</CardTitle>
+            <CardDescription>Total milk volume grouped across union village milk societies</CardDescription>
+          </CardHeader>
+          <CardBody>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={societyData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <YAxis tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <Tooltip formatter={(val) => [fmtLitres(val), 'Society Volume']} contentStyle={TOOLTIP_STYLE} />
+                  <Bar dataKey="total_l" name="Total Milk (L)" fill="#159B91" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardBody>
+        </Card>
+      )}
     </>
   )
 }

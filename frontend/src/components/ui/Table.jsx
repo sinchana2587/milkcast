@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 export function Table({
   columns,
   rows = [],
-  rowKey = (row) => row.id,
+  rowKey = (row, idx) => row?.id ?? `row-${idx}`,
   sortBy,
   sortDir = 'desc',
   onSort,

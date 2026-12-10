@@ -43,6 +43,12 @@ class MilkCollection(TimestampMixin, Base):
         UniqueConstraint("centre_id", "collection_date", "shift", name="uq_collection_centre_date_shift"),
         CheckConstraint("quantity_l >= 0", name="quantity_non_negative"),
         CheckConstraint("farmer_count IS NULL OR farmer_count >= 0", name="farmer_count_non_negative"),
+        CheckConstraint(
+            "contributing_farmer_count IS NULL OR contributing_farmer_count >= 0",
+            name="contributing_farmer_count_non_negative",
+        ),
+        CheckConstraint("fat_pct IS NULL OR (fat_pct >= 0 AND fat_pct <= 15)", name="fat_pct_range"),
+        CheckConstraint("snf_pct IS NULL OR (snf_pct >= 0 AND snf_pct <= 15)", name="snf_pct_range"),
         CheckConstraint(f"shift IN ({enum_values(Shift)})", name="shift_valid"),
         Index("ix_collections_org_date", "organization_id", "collection_date"),
         Index("ix_collections_centre_date", "centre_id", "collection_date"),
@@ -55,6 +61,9 @@ class MilkCollection(TimestampMixin, Base):
     shift: Mapped[str] = mapped_column(String(10), nullable=False)
     quantity_l: Mapped[float] = mapped_column(Litres, nullable=False)
     farmer_count: Mapped[int | None] = mapped_column(Integer)
+    contributing_farmer_count: Mapped[int | None] = mapped_column(Integer)
+    fat_pct: Mapped[float | None] = mapped_column(Numeric(5, 2, asdecimal=False))
+    snf_pct: Mapped[float | None] = mapped_column(Numeric(5, 2, asdecimal=False))
     notes: Mapped[str | None] = mapped_column(Text)
     recorded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     correction_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
@@ -172,6 +181,7 @@ class Forecast(Base):
     std_dev: Mapped[float | None] = mapped_column(Numeric(12, 2, asdecimal=False))
     coefficient_of_variation: Mapped[float | None] = mapped_column(Numeric(8, 4, asdecimal=False))
     history_cutoff_date: Mapped[date] = mapped_column(Date, nullable=False)  # only data strictly before this was used
+    explanation: Mapped[str | None] = mapped_column(Text)
     details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     generated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

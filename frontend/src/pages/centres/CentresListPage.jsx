@@ -15,6 +15,7 @@ import {
   Table,
   useToast,
 } from '../../components/ui'
+import { useAuth } from '../../context/AuthContext'
 import { useSettings } from '../../context/SettingsContext'
 import { useDebounce } from '../../hooks/useDebounce'
 import { centresService } from '../../services/centresService'
@@ -24,7 +25,10 @@ import { CentreFormModal } from './CentreFormModal'
 export function CentresListPage() {
   const navigate = useNavigate()
   const toast = useToast()
+  const { user } = useAuth()
   const { fmtLitres, fmtDate } = useSettings()
+  const isAdmin = user?.role === 'ADMIN'
+  const basePath = isAdmin ? '/admin' : '/manager'
 
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebounce(search, 300)
@@ -156,37 +160,41 @@ export function CentresListPage() {
       sortKey: 'created_at',
       render: (row) => <span className="text-xs text-slate-500">{fmtDate(row.created_at)}</span>,
     },
-    {
-      key: 'actions',
-      label: 'Actions',
-      align: 'right',
-      render: (row) => (
-        <div
-          className="inline-flex items-center gap-1"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setEditingCentre(row)
-              setModalOpen(true)
-            }}
-            aria-label={`Edit ${row.name}`}
-          >
-            <Edit2 className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setStatusTarget(row)}
-            aria-label={row.is_active ? `Deactivate ${row.name}` : `Activate ${row.name}`}
-          >
-            <Power className={`h-3.5 w-3.5 ${row.is_active ? 'text-amber-600' : 'text-emerald-600'}`} />
-          </Button>
-        </div>
-      ),
-    },
+    ...(isAdmin
+      ? [
+          {
+            key: 'actions',
+            label: 'Actions',
+            align: 'right',
+            render: (row) => (
+              <div
+                className="inline-flex items-center gap-1"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setEditingCentre(row)
+                    setModalOpen(true)
+                  }}
+                  aria-label={`Edit ${row.name}`}
+                >
+                  <Edit2 className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setStatusTarget(row)}
+                  aria-label={row.is_active ? `Deactivate ${row.name}` : `Activate ${row.name}`}
+                >
+                  <Power className={`h-3.5 w-3.5 ${row.is_active ? 'text-amber-600' : 'text-emerald-600'}`} />
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -194,17 +202,19 @@ export function CentresListPage() {
       <PageHeader
         title="Collection Centres"
         subtitle="Manage milk chilling centres, installed tank capacities, and assigned operators."
-        breadcrumbs={[{ label: 'Dashboard', to: '/admin' }, { label: 'Collection Centres' }]}
+        breadcrumbs={[{ label: 'Dashboard', to: basePath }, { label: 'Collection Centres' }]}
         actions={
-          <Button
-            onClick={() => {
-              setEditingCentre(null)
-              setModalOpen(true)
-            }}
-          >
-            <Plus className="h-4 w-4" />
-            Add Centre
-          </Button>
+          isAdmin && (
+            <Button
+              onClick={() => {
+                setEditingCentre(null)
+                setModalOpen(true)
+              }}
+            >
+              <Plus className="h-4 w-4" />
+              Add Centre
+            </Button>
+          )
         }
       />
 
@@ -263,7 +273,7 @@ export function CentresListPage() {
               sortBy={sortBy}
               sortDir={sortDir}
               onSort={handleSort}
-              onRowClick={(row) => navigate(`/admin/centres/${row.id}`)}
+              onRowClick={(row) => navigate(`${basePath}/centres/${row.id}`)}
               emptyMessage="No collection centres match your filters."
             />
             <Pagination

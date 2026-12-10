@@ -101,17 +101,17 @@ export function GenerateForecastModal({ open, onClose, centres, defaultMethod, d
             htmlFor="gf-horizon"
             required
             error={errors.horizon_days?.message}
-            hint="1 to 14 days"
+            hint="1 to 30 days"
           >
             <Input
               id="gf-horizon"
               type="number"
               min="1"
-              max="14"
+              max="30"
               error={errors.horizon_days?.message}
               {...register('horizon_days', {
                 required: 'Horizon is required',
-                validate: (v) => (Number(v) >= 1 && Number(v) <= 14) || 'Must be between 1 and 14 days',
+                validate: (v) => (Number(v) >= 1 && Number(v) <= 30) || 'Must be between 1 and 30 days',
               })}
             />
           </FormField>
@@ -119,6 +119,7 @@ export function GenerateForecastModal({ open, onClose, centres, defaultMethod, d
 
         <FormField label="Forecasting Method" htmlFor="gf-method" required>
           <Select id="gf-method" {...register('method')}>
+            <option value="SEASONAL_MULTI_FACTOR">Seasonal Multi-Factor (Monsoon & Weather Aware)</option>
             <option value="COMPARABLE_DAY_AVG">Comparable Day Avg</option>
             <option value="ROLLING_AVG">Rolling Avg</option>
             <option value="WEEKDAY_ADJUSTED_ROLLING">Weekday-Adjusted Rolling</option>
